@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { leaf, split } from "./layout-tree.ts";
-import { createTestRuntime, type Api, type Runtime } from "./runtime.ts";
+import { createTestRuntime, type Api, type Runtime, type TestRuntime } from "./runtime.ts";
 import {
   autosave,
   createWorkspaceStore,
@@ -56,10 +56,14 @@ function tool(sub = false) {
   };
 }
 
-async function settle(runtime: Runtime) {
+// An update, then the host's pull: a Runtime only notifies; it is the host that
+// draws each instance (which also records window titles and persistence, and
+// marks absent windows dormant).
+async function settle(runtime: TestRuntime) {
   runtime.requestUpdate();
   await Promise.resolve();
   await Promise.resolve();
+  runtime.render();
 }
 
 function launcher(runtime: Runtime, sub = false) {

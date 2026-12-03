@@ -9,14 +9,14 @@ import {
 } from "./collector.ts";
 import { preactApi, type Preact } from "./preact-api.ts";
 import { tw } from "./tw.ts";
-import { toPreact, toPreactInstance } from "./renderer.tsx";
+import { toPreact } from "./renderer.tsx";
 import {
   createDockController,
   type DockDrag,
   type DockTarget,
   type LayoutNode,
 } from "./dock-controller.ts";
-import { type VNode } from "preact";
+import { Fragment, h, type VNode } from "preact";
 import {
   createWindowManager,
   instancePrefix,
@@ -104,7 +104,6 @@ export interface Runtime {
   closeTool: (instanceId: string) => void;
   toolInstances: () => readonly ToolInstanceInfo[];
   readonly isEmpty: boolean;
-  render: () => VNode;
   /** Render a single instance into its own root (ADR-0008); null once gone. */
   renderInstance: (instanceId: string) => VNode | null;
   requestUpdate: () => void;
@@ -182,6 +181,12 @@ export interface Runtime {
 }
 
 export interface TestRuntime extends Runtime {
+  /**
+   * Draw every instance, in launch order, through `renderInstance` — the one
+   * path the app uses — and return their frames as one fragment. Also what
+   * `windowTree` and `lastButton` read from.
+   */
+  render: () => VNode;
   loadTool: (init: (api: Api) => void) => void;
   lastButton: () => Extract<Node, { kind: "button" }>;
   updateCount: number;
@@ -565,23 +570,26 @@ function build(): TestRuntime {
     return crashNotice(instance, error);
   }
 
-  // Combined composition (single root) — used by tests and as a fallback path.
-  function renderOnce(): VNode {
-    const allWindows: WindowNode[] = [];
-    for (const instanceId of instanceOrder) {
-      const instance = instances.get(instanceId);
-      if (!instance) {
-        continue;
-      }
-      allWindows.push(...instanceWindows(instance));
+  // Per-instance composition (one Preact root per instance, ADR-0008). Returns
+  // that instance's windows as a fragment for the host to mount into the
+  // instance's own container; null once the instance is gone.
+  function renderInstance(instanceId: string): VNode | null {
+    const instance = instances.get(instanceId);
+    if (!instance) {
+      return null;
     }
-    lastTree = allWindows;
-    lastButtonRef = findLastButton(allWindows);
-    wm.place(allWindows.map((w) => w.id));
-    remember(allWindows);
+    const windows = instanceWindows(instance);
+    // Placement is idempotent per id. Scope the dormancy sweep to this
+    // instance — these are the only windows this call speaks for, and an
+    // unscoped sweep would declare every other instance's windows dormant.
+    wm.place(
+      windows.map((w) => w.id),
+      instancePrefix(instanceId),
+    );
+    remember(windows);
     const active = wm.activeId();
     return toPreact(
-      allWindows,
+      windows,
       wm.slots,
       active,
       focusWindow,
@@ -592,35 +600,21 @@ function build(): TestRuntime {
     );
   }
 
-  // Per-instance composition (one Preact root per instance, ADR-0008). Returns
-  // that instance's windows as a fragment for the host to mount into the
-  // instance's own container; null once the instance is gone.
-  function renderInstance(instanceId: string): VNode | null {
-    const instance = instances.get(instanceId);
-    if (!instance) {
-      return null;
+  // Test-only: compose the per-instance frames, so a test drives exactly the
+  // path the host does. Nothing here places or remembers anything itself.
+  function renderAll(): VNode {
+    const frames: VNode[] = [];
+    const allWindows: WindowNode[] = [];
+    for (const instanceId of instanceOrder) {
+      const frame = renderInstance(instanceId);
+      if (frame) {
+        frames.push(frame);
+        allWindows.push(...(instances.get(instanceId)?.cache ?? []));
+      }
     }
-    const windows = instanceWindows(instance);
-    // Keep lastTree/lastButton coherent for callers that only drive per-instance
-    // rendering; placement is idempotent per id. Scope the dormancy sweep to
-    // this instance — these are the only windows this call speaks for, and an
-    // unscoped sweep would declare every other instance's windows dormant.
-    wm.place(
-      windows.map((w) => w.id),
-      instancePrefix(instanceId),
-    );
-    remember(windows);
-    const active = wm.activeId();
-    return toPreactInstance(
-      windows,
-      wm.slots,
-      active,
-      focusWindow,
-      moveWindow,
-      resizeWindow,
-      dockingEnabled ? docking.context : undefined,
-      popout.context,
-    );
+    lastTree = allWindows;
+    lastButtonRef = findLastButton(allWindows);
+    return h(Fragment, null, ...frames) as VNode;
   }
 
   function requestUpdate(): void {
@@ -635,9 +629,6 @@ function build(): TestRuntime {
     pendingRender = true;
     queueMicrotask(() => {
       pendingRender = false;
-      if (instanceOrder.length > 0) {
-        renderOnce();
-      }
       notify();
     });
   }
@@ -732,7 +723,7 @@ function build(): TestRuntime {
     get isEmpty() {
       return instanceOrder.length === 0;
     },
-    render: renderOnce,
+    render: renderAll,
     renderInstance,
     requestUpdate,
     subscribe(onChange) {

@@ -388,6 +388,10 @@ describe("runtime", () => {
       };
       api.tick(() => {});
     });
+    // A host: draw on every notification.
+    runtime.subscribe(() => {
+      runtime.render();
+    });
     runtime.render();
     expect(redraws).toBe(1);
     runtime.tick();
@@ -1535,6 +1539,76 @@ describe("runtime", () => {
       const runtime = createTestRuntime();
       runtime.moduleFailed("nope", new Error("x"));
       expect(runtime.toasts()).toHaveLength(0);
+    });
+  });
+
+  describe("the scheduled update (issue #41)", () => {
+    it("tells subscribers without running any declarator", async () => {
+      const runtime = createTestRuntime();
+      let draws = 0;
+      let toolApi: Api | undefined;
+      runtime.loadTool((api) => {
+        toolApi = api;
+        api.onRender = () => {
+          draws++;
+        };
+      });
+      let notified = 0;
+      runtime.subscribe(() => {
+        notified++;
+      });
+      toolApi?.requestUpdate();
+      await Promise.resolve();
+      expect(notified).toBeGreaterThan(0);
+      // Nothing drew: the host pulls frames through renderInstance.
+      expect(draws).toBe(0);
+    });
+
+    it("leaves a Window's title, close handler and Slot to the host's pull", async () => {
+      const runtime = createTestRuntime();
+      const info = runtime.launchTool({
+        manifestId: "t",
+        name: "T",
+        loader: (api) => {
+          api.onRender = () => {
+            api.ui.window.setTitle("Hello");
+          };
+        },
+      });
+      const id = `${info.instanceId}::__main__`;
+      await Promise.resolve();
+      expect(runtime.slots.has(id)).toBeFalsy();
+      expect(runtime.windowTitle(id)).toBe(id);
+      expect(runtime.canCloseWindow(id)).toBeFalsy();
+      // What a host does on a notification.
+      runtime.renderInstance(info.instanceId);
+      expect(runtime.slots.get(id)?.present).toBeTruthy();
+      expect(runtime.windowTitle(id)).toBe("Hello");
+      expect(runtime.canCloseWindow(id)).toBeTruthy();
+    });
+
+    it("marks a Window dormant when the host pulls a frame that lacks it", () => {
+      const { runtime, open, shut } = toggleTool();
+      runtime.render();
+      const sub = [...runtime.slots.keys()].find((k) => k.endsWith("::sub"))!;
+      expect(runtime.isWindowPresent(sub)).toBeTruthy();
+      shut();
+      expect(runtime.isWindowPresent(sub)).toBeFalsy();
+      open();
+      expect(runtime.isWindowPresent(sub)).toBeTruthy();
+    });
+
+    it("steps the cascade for each tool's first window, drawn one instance at a time", () => {
+      const runtime = createTestRuntime();
+      const ids = ["a", "b", "c"].map(
+        (m) => runtime.launchTool({ manifestId: m, name: m, loader: declareLabel }).instanceId,
+      );
+      // The app's order: one renderInstance per tool, never a combined pass.
+      for (const id of ids) {
+        runtime.renderInstance(id);
+      }
+      const xs = ids.map((id) => runtime.slots.get(`${id}::__main__`)!.x);
+      expect(new Set(xs).size).toBe(3);
     });
   });
 });

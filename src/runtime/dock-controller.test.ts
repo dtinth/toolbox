@@ -148,6 +148,7 @@ describe("runtime docking", () => {
     open = true;
     update?.();
     await Promise.resolve();
+    runtime.render();
     const sub = main.replace("__main__", "sub");
     expect(runtime.isWindowPresent(sub)).toBeTruthy();
     expect(runtime.layout).toStrictEqual({ type: "leaf", tabs: [main], activeTab: 0 });
