@@ -835,14 +835,12 @@ describe("runtime", () => {
 
     it("toasts from two instances aggregate and can be dismissed", () => {
       const runtime = createTestRuntime();
-      let handleA: { dismiss: () => void } | null = null;
-      let handleB: { dismiss: () => void } | null = null;
       runtime.launchTool({
         manifestId: "a",
         name: "A",
         loader: (api) => {
           api.onRender = () => {};
-          handleA = api.toast.show("from A", { loading: true });
+          api.toast.show("from A", { loading: true });
         },
       });
       runtime.launchTool({
@@ -850,7 +848,7 @@ describe("runtime", () => {
         name: "B",
         loader: (api) => {
           api.onRender = () => {};
-          handleB = api.toast.show("from B", { loading: true });
+          api.toast.show("from B", { loading: true });
         },
       });
       const toasts = runtime.toasts();
@@ -863,8 +861,6 @@ describe("runtime", () => {
       expect(runtime.toasts()).toHaveLength(1);
       runtime.dismissToast(ids[1]);
       expect(runtime.toasts()).toHaveLength(0);
-      void handleA;
-      void handleB;
     });
 
     it("loadTool still works and resets prior state", () => {
@@ -1109,7 +1105,9 @@ describe("runtime", () => {
         manifestId: "a",
         name: "Async",
         loader: (api) => {
-          api.onRender = (async () => {}) as () => void;
+          // An async declarator is a mistake the runtime must catch; assigning it
+          // through Object.assign sidesteps the `() => void` type on purpose.
+          Object.assign(api, { onRender: async () => {} });
         },
       });
       expect(() => runtime.render()).not.toThrow();
@@ -1622,66 +1620,66 @@ function crashViaTick(t: { apis: Api[]; runtime: { tick: () => void } }) {
   t.runtime.tick();
 }
 
-describe("restarting a crashed tool (issue #43)", () => {
-  // A tool whose init can be made to throw, that stores everything the runtime
-  // must drop on a restart: a tick subscriber, a toast, a pending dialog.
-  function restartSetup() {
-    const spy = quiet();
-    const runtime = createTestRuntime();
-    const apis: Api[] = [];
-    let initThrows: string | null = null;
-    let ticks = 0;
-    let renders = 0;
-    const info = runtime.launchTool({
-      manifestId: "r",
-      name: "Restarty",
-      loader: (api) => {
-        apis.push(api);
-        if (initThrows !== null) {
-          throw new Error(initThrows);
-        }
-        api.tick(() => {
-          ticks++;
-        });
-        api.onRender = () => {
-          renders++;
-          api.ui.label(`run ${apis.length}`);
-        };
-      },
-    });
-    const other = runtime.launchTool({
-      manifestId: "o",
-      name: "Other",
-      loader: (api) => {
-        api.onRender = () => {
-          api.ui.label("other fine");
-        };
-      },
-    });
-    const restart = () => {
-      runtime.render();
-      const w = mainOf(runtime, info.instanceId)!;
-      const button = w.children.find((c) => c.kind === "button" && c.label === "Restart");
-      if (!button || button.kind !== "button") {
-        throw new Error("no Restart button");
+// A tool whose init can be made to throw, that stores everything the runtime
+// must drop on a restart: a tick subscriber, a toast, a pending dialog.
+function restartSetup() {
+  const spy = quiet();
+  const runtime = createTestRuntime();
+  const apis: Api[] = [];
+  let initThrows: string | null = null;
+  let ticks = 0;
+  let renders = 0;
+  const info = runtime.launchTool({
+    manifestId: "r",
+    name: "Restarty",
+    loader: (api) => {
+      apis.push(api);
+      if (initThrows !== null) {
+        throw new Error(initThrows);
       }
-      button.onClick!();
-    };
-    return {
-      runtime,
-      info,
-      other,
-      apis,
-      spy,
-      restart,
-      setInitThrows: (m: string | null) => {
-        initThrows = m;
-      },
-      ticks: () => ticks,
-      renders: () => renders,
-    };
-  }
+      api.tick(() => {
+        ticks++;
+      });
+      api.onRender = () => {
+        renders++;
+        api.ui.label(`run ${apis.length}`);
+      };
+    },
+  });
+  const other = runtime.launchTool({
+    manifestId: "o",
+    name: "Other",
+    loader: (api) => {
+      api.onRender = () => {
+        api.ui.label("other fine");
+      };
+    },
+  });
+  const restart = () => {
+    runtime.render();
+    const w = mainOf(runtime, info.instanceId)!;
+    const button = w.children.find((c) => c.kind === "button" && c.label === "Restart");
+    if (!button || button.kind !== "button") {
+      throw new Error("no Restart button");
+    }
+    button.onClick!();
+  };
+  return {
+    runtime,
+    info,
+    other,
+    apis,
+    spy,
+    restart,
+    setInitThrows: (m: string | null) => {
+      initThrows = m;
+    },
+    ticks: () => ticks,
+    renders: () => renders,
+  };
+}
 
+describe("restarting a crashed tool (issue #43)", () => {
   it("shows a Restart button and a copyable message in the notice", () => {
     const t = restartSetup();
     try {

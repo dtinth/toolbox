@@ -144,7 +144,7 @@ describe("windowToPreact (pure window markup)", () => {
     const drag = { ...inertDrag, onTitlePointerDown: () => (down = true) };
     const el = windowToPreact(w, makeCtx(new Map()), drag) as any;
     const titleBar = el.props.children[0];
-    titleBar.props.onPointerDown(new Event("pointerdown") as PointerEvent);
+    titleBar.props.onPointerDown(new Event("pointerdown"));
     expect(down).toBeTruthy();
   });
 

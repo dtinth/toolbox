@@ -17,6 +17,11 @@ import type {
   Ui as ContractUi,
 } from "../../api.d.ts";
 
+// Compiles only if `value` is assignable to `T`; does nothing at runtime.
+function assertAssignable<T>(value: T): T {
+  return value;
+}
+
 export function __assertApiConformance(
   rApi: RuntimeApi,
   cApi: ContractApi,
@@ -26,18 +31,11 @@ export function __assertApiConformance(
   cToast: ContractToastHandle,
 ): void {
   // runtime → contract (the runtime delivers at least the contract)
-  const _apiToContract: ContractApi = rApi;
-  const _uiToContract: ContractUi = rUi;
-  const _toastToContract: ContractToastHandle = rToast;
+  assertAssignable<ContractApi>(rApi);
+  assertAssignable<ContractUi>(rUi);
+  assertAssignable<ContractToastHandle>(rToast);
   // contract → runtime (the runtime promises no more than the contract)
-  const _apiToRuntime: RuntimeApi = cApi;
-  const _uiToRuntime: RuntimeUi = cUi;
-  const _toastToRuntime: RuntimeToastHandle = cToast;
-
-  void _apiToContract;
-  void _uiToContract;
-  void _toastToContract;
-  void _apiToRuntime;
-  void _uiToRuntime;
-  void _toastToRuntime;
+  assertAssignable<RuntimeApi>(cApi);
+  assertAssignable<RuntimeUi>(cUi);
+  assertAssignable<RuntimeToastHandle>(cToast);
 }

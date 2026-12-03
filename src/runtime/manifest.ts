@@ -16,7 +16,7 @@ export async function loadManifest(fetchJson: () => Promise<string>): Promise<Ma
     parsed === null ||
     typeof parsed !== "object" ||
     !("tools" in parsed) ||
-    !Array.isArray((parsed as { tools: unknown }).tools)
+    !Array.isArray(parsed.tools)
   ) {
     throw new Error("invalid manifest: expected { tools: [...] }");
   }

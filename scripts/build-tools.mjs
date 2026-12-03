@@ -28,7 +28,7 @@ await build({
       formats: ["es"],
       fileName: (_format, entryName) => `${entryName}/index.js`,
     },
-    rollupOptions: {
+    rolldownOptions: {
       output: {
         entryFileNames: "[name]/index.js",
       },

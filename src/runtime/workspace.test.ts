@@ -334,41 +334,41 @@ function policyTool(open: { value: boolean; api?: Api }, policy?: "always" | "on
   };
 }
 
-describe("persistence policy", () => {
-  async function run(policy?: "always" | "onlyOpen" | "never") {
-    const runtime = createTestRuntime();
-    runtime.setDockingEnabled(true);
-    const open: { value: boolean; api?: Api } = { value: true };
-    runtime.launchTool({
-      instanceId: "i1",
-      manifestId: "t",
-      name: "t",
-      loader: policyTool(open, policy),
-    });
-    await settle(runtime);
-    runtime.dockWindow("i1::sub", { kind: "edge", side: "left" });
-    const whileOpen = snapshot(runtime);
-    open.value = false;
-    open.api?.requestUpdate();
-    await settle(runtime);
-    return { whileOpen, whileClosed: snapshot(runtime) };
-  }
+async function runPersistencePolicy(policy?: "always" | "onlyOpen" | "never") {
+  const runtime = createTestRuntime();
+  runtime.setDockingEnabled(true);
+  const open: { value: boolean; api?: Api } = { value: true };
+  runtime.launchTool({
+    instanceId: "i1",
+    manifestId: "t",
+    name: "t",
+    loader: policyTool(open, policy),
+  });
+  await settle(runtime);
+  runtime.dockWindow("i1::sub", { kind: "edge", side: "left" });
+  const whileOpen = snapshot(runtime);
+  open.value = false;
+  open.api?.requestUpdate();
+  await settle(runtime);
+  return { whileOpen, whileClosed: snapshot(runtime) };
+}
 
+describe("persistence policy", () => {
   it("remembers a sub-window only while it is open, by default", async () => {
-    const { whileOpen, whileClosed } = await run();
+    const { whileOpen, whileClosed } = await runPersistencePolicy();
     expect(Object.keys(whileOpen.slots)).toContain("i1::sub");
     expect(Object.keys(whileClosed.slots)).toStrictEqual(["i1::__main__"]);
     expect(whileClosed.layout).toBeNull();
   });
 
   it("remembers an `always` sub-window while it is closed too", async () => {
-    const { whileClosed } = await run("always");
+    const { whileClosed } = await runPersistencePolicy("always");
     expect(Object.keys(whileClosed.slots)).toContain("i1::sub");
     expect(whileClosed.layout).toStrictEqual(leaf(["i1::sub"]));
   });
 
   it("never remembers a `never` window, open or not", async () => {
-    const { whileOpen, whileClosed } = await run("never");
+    const { whileOpen, whileClosed } = await runPersistencePolicy("never");
     expect(Object.keys(whileOpen.slots)).toStrictEqual(["i1::__main__"]);
     expect(whileOpen.layout).toBeNull();
     expect(Object.keys(whileClosed.slots)).toStrictEqual(["i1::__main__"]);

@@ -62,6 +62,7 @@ export default defineConfig({
       "eslint/sort-keys": "off",
       "eslint/no-magic-numbers": "off",
       "eslint/no-negated-condition": "off",
+      "eslint/one-var": "off", // wants every const/let in a scope merged into one statement; one declaration per binding reads better and diffs better
       "unicorn/no-negated-condition": "off",
 
       // Arbitrary size/complexity metrics — not a code-quality gate.
@@ -104,6 +105,9 @@ export default defineConfig({
       "promise/avoid-new": "off", // `new Promise` is needed to wrap callbacks
       "promise/prefer-await-to-callbacks": "off", // event listeners aren't awaitable
 
+      // Arbitrary nesting-depth metric — nested calls in assertions are fine.
+      "unicorn/max-nested-calls": "off",
+
       // Documentation-completeness, not correctness; only fires on existing
       // JSDoc blocks and would force exhaustive param/return docs.
       "jsdoc/require-param": "off",
@@ -114,15 +118,27 @@ export default defineConfig({
       "vitest/no-conditional-in-test": "off",
       "vitest/prefer-describe-function-title": "off",
       "vitest/prefer-lowercase-title": "off",
+      "vitest/padding-around-all": "off", // blank-line placement around expect/describe/hook statements is pure formatting
+      "vitest/padding-around-expect-groups": "off", // ditto
+      "vitest/padding-around-describe-blocks": "off", // ditto
+      "vitest/padding-around-before-each-blocks": "off", // ditto
+      "vitest/padding-around-after-each-blocks": "off", // ditto
 
       // Directly contradicts this project's `vite-plus/prefer-vite-plus-imports`
       // rule: test globals come from "vite-plus/test", not "vitest". Its
       // autofix injects a duplicate, untyped `from "vitest"` import.
       "vitest/prefer-importing-vitest-globals": "off",
+      "vitest/no-importing-vitest-globals": "off", // the inverse of the above; the same contradiction, it flags every `from "vite-plus/test"` import
 
       // False positive: Preact's automatic JSX runtime (jsxImportSource in
       // tsconfig) means React need not be in scope.
       "react/react-in-jsx-scope": "off",
+
+      // False positive: this rule comes from the React Compiler's model, where
+      // reading `ref.current` during render is unsafe. The project is Preact
+      // (no compiler, no concurrent rendering), and the "latest value" ref
+      // pattern (`ref.current = value` in the body) is idiomatic here.
+      "react/refs": "off",
     },
     overrides: [
       {

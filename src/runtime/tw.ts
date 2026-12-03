@@ -3,7 +3,7 @@
 // Tailwind. Every utility is emitted in the `tw-` namespace so tool styles can
 // never clash with the chrome's Tailwind. See ADR-0009.
 import { createGenerator, type UnoGenerator } from "@unocss/core";
-import presetWind4 from "@unocss/preset-wind4";
+import { presetWind4, type Theme } from "@unocss/preset-wind4";
 
 const PREFIX = "tw-";
 
@@ -60,12 +60,12 @@ const toolboxTheme = {
   font: { mono: "var(--font-mono)", sans: "var(--font-sans)" },
 };
 
-let genPromise: Promise<UnoGenerator> | null = null;
-function generator(): Promise<UnoGenerator> {
-  genPromise ??= createGenerator({
+let genPromise: Promise<UnoGenerator<Theme>> | null = null;
+function generator(): Promise<UnoGenerator<Theme>> {
+  genPromise ??= createGenerator<Theme>({
     presets: [presetWind4({ prefix: PREFIX })],
     theme: toolboxTheme,
-  } as Parameters<typeof createGenerator>[0]);
+  });
   return genPromise;
 }
 
