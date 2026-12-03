@@ -58,6 +58,53 @@ function strings(v: unknown, out: string[] = []): string[] {
   return out;
 }
 
+function tickSetup() {
+  const runtime = createTestRuntime();
+  let shouldThrow = false;
+  let calls = 0;
+  let otherTicks = 0;
+  const bad = runtime.launchTool({
+    manifestId: "bad",
+    name: "Bad ticker",
+    loader: (api) => {
+      api.tick(() => {
+        calls++;
+        if (shouldThrow) {
+          throw new Error("tick broke");
+        }
+      });
+      api.onRender = () => {
+        api.ui.label("bad fine");
+      };
+    },
+  });
+  const other = runtime.launchTool({
+    manifestId: "other",
+    name: "Other",
+    loader: (api) => {
+      api.tick(() => {
+        otherTicks++;
+      });
+      api.onRender = () => {
+        api.ui.label("other fine");
+      };
+    },
+  });
+  return {
+    runtime,
+    bad,
+    other,
+    setThrow: (v: boolean) => {
+      shouldThrow = v;
+    },
+    calls: () => calls,
+    otherTicks: () => otherTicks,
+  };
+}
+
+const mainOf = (runtime: ReturnType<typeof createTestRuntime>, id: string) =>
+  runtime.windowTree.find((w) => w.id === `${id}::__main__`);
+
 function crashSetup() {
   const runtime = createTestRuntime();
   let broken = false;
@@ -1267,6 +1314,136 @@ describe("runtime", () => {
       runtime.closeTool(info.instanceId);
       await expect(pick).resolves.toBeUndefined();
       expect(runtime.pendingPicks()).toHaveLength(0);
+    });
+  });
+  describe("tick, init and launch isolation (issue #37)", () => {
+    it("runtime.tick() does not throw when a subscriber throws", () => {
+      const t = tickSetup();
+      t.setThrow(true);
+      expect(() => {
+        t.runtime.tick();
+      }).not.toThrow();
+    });
+
+    it("a throwing subscriber does not stop other subscribers or other tools' ticks", () => {
+      const runtime = createTestRuntime();
+      let sibling = 0;
+      let other = 0;
+      runtime.launchTool({
+        manifestId: "a",
+        name: "A",
+        loader: (api) => {
+          api.tick(() => {
+            throw new Error("first");
+          });
+          api.tick(() => {
+            sibling++;
+          });
+        },
+      });
+      runtime.launchTool({
+        manifestId: "b",
+        name: "B",
+        loader: (api) => {
+          api.tick(() => {
+            other++;
+          });
+        },
+      });
+      runtime.tick();
+      expect(sibling).toBe(1);
+      expect(other).toBe(1);
+    });
+
+    it("draws a Crash notice with the message for the owner of the throwing subscriber", () => {
+      const t = tickSetup();
+      t.runtime.render();
+      t.setThrow(true);
+      t.runtime.tick();
+      t.runtime.render();
+      const w = mainOf(t.runtime, t.bad.instanceId);
+      expect(strings(w!.children).join(" ")).toContain("tick broke");
+      expect(w!.title).toBe("Bad ticker");
+      expect(strings(mainOf(t.runtime, t.other.instanceId)!.children).join(" ")).toContain(
+        "other fine",
+      );
+    });
+
+    it("keeps the subscriber subscribed so the tool recovers on a later tick", () => {
+      const t = tickSetup();
+      t.runtime.render();
+      t.setThrow(true);
+      t.runtime.tick();
+      t.runtime.render();
+      t.setThrow(false);
+      t.runtime.tick();
+      t.runtime.render();
+      expect(strings(mainOf(t.runtime, t.bad.instanceId)!.children).join(" ")).toContain(
+        "bad fine",
+      );
+      expect(t.runtime.hasTickSubscribers()).toBeTruthy();
+    });
+
+    it("logs a tick failure once per message, not on every tick", () => {
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const t = tickSetup();
+        t.runtime.render();
+        t.setThrow(true);
+        for (let i = 0; i < 5; i++) {
+          t.runtime.tick();
+          t.runtime.render();
+        }
+        expect(spy).toHaveBeenCalledTimes(1);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("a tool whose init throws (launchTool loader) stays as a Crash notice and does not throw", () => {
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const runtime = createTestRuntime();
+        let info: { instanceId: string } | undefined;
+        expect(() => {
+          info = runtime.launchTool({
+            manifestId: "x",
+            name: "Init bomb",
+            loader: () => {
+              throw new Error("init exploded");
+            },
+          });
+        }).not.toThrow();
+        expect(runtime.toolInstances().map((i) => i.instanceId)).toContain(info!.instanceId);
+        runtime.render();
+        const w = mainOf(runtime, info!.instanceId);
+        expect(w!.title).toBe("Init bomb");
+        expect(strings(w!.children).join(" ")).toContain("init exploded");
+        expect(w!.onClose).toBeTypeOf("function");
+        w!.onClose!();
+        expect(runtime.toolInstances()).toHaveLength(0);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("a tool whose init throws (initializeTool) stays as a Crash notice and does not throw", () => {
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const runtime = createTestRuntime();
+        const info = runtime.launchTool({ manifestId: "x", name: "Late bomb" });
+        expect(() => {
+          runtime.initializeTool(info.instanceId, () => {
+            throw new Error("late init exploded");
+          });
+        }).not.toThrow();
+        runtime.render();
+        const w = mainOf(runtime, info.instanceId);
+        expect(strings(w!.children).join(" ")).toContain("late init exploded");
+        expect(runtime.isLoading(info.instanceId)).toBeFalsy();
+      } finally {
+        spy.mockRestore();
+      }
     });
   });
 });
