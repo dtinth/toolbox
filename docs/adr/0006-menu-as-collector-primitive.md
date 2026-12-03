@@ -45,3 +45,6 @@ early `collector.ts` but were removed because no tool rendered them (see
 PLAN.md "Runtime capabilities (typed but unrendered)"). The **uploader** tool is
 the first tool that needs an in-window menu — its "Settings → Set upload URL…"
 item — and drives their re-introduction, this time actually rendered.
+
+> **Note (2026-12-03):** the `PLAN.md` section named above is gone. The menu
+> primitives shipped, so nothing replaced it.
