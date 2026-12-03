@@ -9,7 +9,7 @@ import {
 } from "./renderer.tsx";
 import { type WindowNode, type ChildNode } from "./collector.ts";
 import { type Slot } from "./runtime.ts";
-import { h, type VNode } from "preact";
+import { Fragment, h, type VNode } from "preact";
 
 const noop = () => {};
 const buttonOnClick = () => {};
@@ -46,14 +46,14 @@ const inertDrag = {
 };
 
 describe("toPreact", () => {
-  it("renders one keyed Window component per window in the desktop container", () => {
+  it("renders one keyed Window component per window, in a bare fragment", () => {
     const tree: WindowNode[] = [
       { kind: "window", id: "a", title: "A", children: [], menus: [] },
       { kind: "window", id: "b", title: "B", children: [], menus: [] },
     ];
     const states = new Map<string, Slot>();
     const el = toPreact(tree, states, null, noop, noop, noop) as any;
-    expect(el.type).toBe("div");
+    expect(el.type).toBe(Fragment);
     const children = el.props.children;
     expect(children).toHaveLength(2);
     // Each window is a component vnode keyed by its id (so per-window state

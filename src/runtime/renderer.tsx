@@ -1287,39 +1287,13 @@ function dockedWindowToPreact(
   }) as VNode;
 }
 
-export function toPreact(
-  windows: WindowNode[],
-  slots: ReadonlyMap<string, Slot>,
-  activeWindowId: string | null,
-  onFocusWindow: (id: string) => void,
-  onMoveWindow: (id: string, x: number, y: number) => void,
-  onResizeWindow: (id: string, width: number, height: number) => void,
-  dock?: DockContext,
-  popout?: PopoutContext,
-): VNode {
-  const ctx: RenderContext = {
-    slots,
-    activeWindowId,
-    onFocusWindow,
-    onMoveWindow,
-    onResizeWindow,
-    dock,
-    popout,
-  };
-  return h("div", {
-    class: "fixed inset-0",
-    children: windows.map((w) => h(Window, { w, ctx, key: w.id })),
-  }) as VNode;
-}
-
 /**
- * Render one instance's windows for its own Preact root (ADR-0008). Unlike
- * `toPreact` there is no `fixed inset-0` wrapper — the host mounts this into a
- * zero-size per-instance container, and each Window is itself `position: fixed`,
- * so containers never overlap or capture pointer events, and z-order stays pure
- * CSS across instances.
+ * Render one instance's windows for its own Preact root (ADR-0008): a fragment
+ * of Windows with no wrapper. The host mounts it into a zero-size per-instance
+ * container, and each Window is itself `position: fixed`, so containers never
+ * overlap or capture pointer events, and z-order stays pure CSS across instances.
  */
-export function toPreactInstance(
+export function toPreact(
   windows: WindowNode[],
   slots: ReadonlyMap<string, Slot>,
   activeWindowId: string | null,

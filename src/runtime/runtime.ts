@@ -9,7 +9,7 @@ import {
 } from "./collector.ts";
 import { preactApi, type Preact } from "./preact-api.ts";
 import { tw } from "./tw.ts";
-import { toPreact, toPreactInstance } from "./renderer.tsx";
+import { toPreact } from "./renderer.tsx";
 import {
   createDockController,
   type DockDrag,
@@ -611,7 +611,7 @@ function build(): TestRuntime {
     );
     remember(windows);
     const active = wm.activeId();
-    return toPreactInstance(
+    return toPreact(
       windows,
       wm.slots,
       active,
