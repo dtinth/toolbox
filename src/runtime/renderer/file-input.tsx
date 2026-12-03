@@ -1,8 +1,8 @@
-import { h, render, type VNode } from "preact";
+import { h, type VNode } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
-import { type Node } from "../collector.ts";
-import { filesFromClipboardItems, filesFromDataTransfer } from "../file-intake.ts";
+import { filesFromDataTransfer } from "../file-intake.ts";
+import { fileActions, type FileNode } from "./file-actions.ts";
+import { openCommandMenu } from "./file-menu.tsx";
 
 function formatBytes(n: number): string {
   if (n < 1024) {
@@ -12,108 +12,6 @@ function formatBytes(n: number): string {
     return `${(n / 1024).toFixed(1)} KB`;
   }
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function reasonOf(error: unknown): string {
-  return error instanceof Error && error.message !== "" ? error.message : String(error);
-}
-
-// The window of the menu's own document. A popped-out menu lives in the popup,
-// and the clipboard of another window may refuse it.
-function windowOf(doc: Document): Window & typeof globalThis {
-  return doc.defaultView ?? (globalThis as unknown as Window & typeof globalThis);
-}
-
-type Notify = Extract<Node, { kind: "file" }>["notify"];
-
-// Read the clipboard via the async Clipboard API (the `…` menu path, for touch
-// and no-keyboard use). Says why when it cannot.
-async function pasteFromClipboard(
-  node: Extract<Node, { kind: "file" }>,
-  doc: Document,
-): Promise<void> {
-  try {
-    const clip = windowOf(doc).navigator.clipboard;
-    if (typeof clip?.read !== "function") {
-      node.notify?.("Could not paste: this browser cannot read the clipboard.", "error");
-      return;
-    }
-    const files = await filesFromClipboardItems(await clip.read());
-    if (files.length > 0) {
-      node.resolve(files);
-    } else {
-      node.notify?.("Could not paste: the clipboard has no file or text.", "error");
-    }
-  } catch (error) {
-    node.notify?.(`Could not paste: ${reasonOf(error)}`, "error");
-  }
-}
-
-// Open the native file chooser via an ephemeral input (no hidden input lives in
-// the box, so nothing depends on DOM traversal from the portaled menu).
-function openFileDialog(node: Extract<Node, { kind: "file" }>): void {
-  const input = document.createElement("input");
-  input.type = "file";
-  if (node.accept !== undefined && node.accept !== "") {
-    input.accept = node.accept;
-  }
-  input.addEventListener("change", () => {
-    node.resolve([...(input.files ?? [])]);
-  });
-  input.click();
-}
-
-// Save the current file to disk.
-function downloadFile(file: File): void {
-  const url = URL.createObjectURL(file);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = file.name;
-  a.click();
-  setTimeout(() => {
-    URL.revokeObjectURL(url);
-  }, 1000);
-}
-
-// Open the file (blob URL) in a new tab — doubles as a preview.
-function openInNewTab(file: File): void {
-  const url = URL.createObjectURL(file);
-  window.open(url, "_blank", "noopener");
-  setTimeout(() => {
-    URL.revokeObjectURL(url);
-  }, 60_000);
-}
-
-// Any text/* type can be copied as text; PNG as an image (browser-supported
-// types). Other binaries have no clipboard representation.
-function canCopyToClipboard(file: File): boolean {
-  return file.type.startsWith("text/") || file.type === "image/png";
-}
-async function textBlob(file: File): Promise<Blob> {
-  return new Blob([await file.text()], { type: "text/plain" });
-}
-
-// Start the write before any `await`: Safari only accepts it while the click's
-// user activation is fresh. The text is handed over as a promise for the same
-// reason, so reading the file does not delay the write call.
-async function copyFileToClipboard(file: File, doc: Document, notify: Notify): Promise<void> {
-  try {
-    const view = windowOf(doc);
-    const clip = view.navigator.clipboard;
-    if (file.type.startsWith("text/")) {
-      if (typeof view.ClipboardItem === "function") {
-        const text = textBlob(file);
-        await clip.write([new view.ClipboardItem({ "text/plain": text })]);
-      } else {
-        await clip.writeText(await file.text());
-      }
-    } else if (file.type === "image/png") {
-      await clip.write([new view.ClipboardItem({ "image/png": file })]);
-    }
-    notify?.("Copied to clipboard", "info");
-  } catch (error) {
-    notify?.(`Could not copy: ${reasonOf(error)}`, "error");
-  }
 }
 
 // Drag the file out of the browser onto the OS desktop using the Chromium
@@ -180,176 +78,6 @@ function endFileDragOut(): void {
   }
 }
 
-// The `…` menu. Anchored to the ⋯ button but rendered into a detached host on
-// document.body and positioned with floating-ui, so it floats over (and past)
-// the clipped window — windows keep their overflow-hidden; popovers escape,
-// like other host chrome. Rendering the popover and wiring its position happen
-// in one effect so the element always exists before it is positioned.
-function FileMenu({ node }: { node: Extract<Node, { kind: "file" }> }): VNode {
-  const [open, setOpen] = useState(false);
-  const anchorRef = useRef<HTMLButtonElement | null>(null);
-  // The runtime re-renders every frame, so `node` is a fresh object each frame.
-  // Keep it in a ref and depend the effect only on `open`, otherwise the menu
-  // host would be torn down + rebuilt every frame, breaking real (multi-frame)
-  // clicks. Handlers read nodeRef.current so they act on the latest node.
-  const nodeRef = useRef(node);
-  nodeRef.current = node;
-
-  useEffect(() => {
-    const anchor = anchorRef.current;
-    if (!open || !anchor) {
-      return undefined;
-    }
-
-    // The anchor's own document: a popped-out window's menu opens in its popup.
-    const doc = anchor.ownerDocument;
-    const host = doc.createElement("div");
-    host.dataset.toolboxChrome = "";
-    doc.body.append(host);
-
-    const run = (fn: () => void) => () => {
-      setOpen(false);
-      fn();
-    };
-    const withFile = (fn: (file: File) => void) => () => {
-      const file = nodeRef.current.file;
-      if (file) {
-        fn(file);
-      }
-    };
-    const itemClass =
-      "text-left px-3 py-1.5 text-sm text-toolbox-text hover:bg-toolbox-content whitespace-nowrap";
-    const item = (label: string, onClick: () => void): VNode =>
-      h("button", { type: "button", class: itemClass, onClick }, label) as VNode;
-    const separator = (): VNode =>
-      h("div", { class: "my-1 border-t border-toolbox-border" }) as VNode;
-
-    // Items fall into groups — bringing a file IN, taking the current file OUT,
-    // and clearing it — kept visually distinct with separators (like the Age
-    // identity menu). Empty groups drop out so no stray separators appear.
-    const intake: VNode[] = [];
-    if (nodeRef.current.readOnly !== true) {
-      intake.push(
-        item(
-          "Choose file…",
-          run(() => {
-            openFileDialog(nodeRef.current);
-          }),
-        ),
-        item(
-          "Paste from clipboard",
-          run(() => void pasteFromClipboard(nodeRef.current, doc)),
-        ),
-      );
-    }
-    const exportItems: VNode[] = [];
-    if (nodeRef.current.file) {
-      exportItems.push(item("Open in new tab", run(withFile(openInNewTab))));
-      if (canCopyToClipboard(nodeRef.current.file)) {
-        exportItems.push(
-          item(
-            "Copy to clipboard",
-            run(withFile((f) => void copyFileToClipboard(f, doc, nodeRef.current.notify))),
-          ),
-        );
-      }
-      exportItems.push(item("Download", run(withFile(downloadFile))));
-    }
-    const clearItems: VNode[] = [];
-    if (nodeRef.current.readOnly !== true && nodeRef.current.file && nodeRef.current.clear) {
-      clearItems.push(
-        item(
-          "Clear",
-          run(() => nodeRef.current.clear?.()),
-        ),
-      );
-    }
-
-    const groups = [intake, exportItems, clearItems].filter((g) => g.length > 0);
-    const menuItems: VNode[] = [];
-    groups.forEach((group, i) => {
-      if (i > 0) {
-        menuItems.push(separator());
-      }
-      menuItems.push(...group);
-    });
-    render(
-      h(
-        "div",
-        {
-          class:
-            "fixed left-0 top-0 z-50 min-w-44 bg-toolbox-surface border border-toolbox-border rounded shadow-xl flex flex-col py-1",
-          onClick: (e: Event) => {
-            e.stopPropagation();
-          },
-        },
-        menuItems,
-      ),
-      host,
-    );
-
-    const pop = host.firstElementChild as HTMLElement;
-    const stop = autoUpdate(
-      anchor,
-      pop,
-      () => {
-        void (async () => {
-          const { x, y } = await computePosition(anchor, pop, {
-            placement: "bottom-end",
-            middleware: [offset(4), flip(), shift({ padding: 8 })],
-          });
-          pop.style.left = `${x}px`;
-          pop.style.top = `${y}px`;
-        })();
-      },
-      { animationFrame: true },
-    );
-
-    const onPointerDown = (e: PointerEvent) => {
-      const target = e.target as globalThis.Node;
-      if (!host.contains(target) && !anchor.contains(target)) {
-        setOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setOpen(false);
-      }
-    };
-    doc.addEventListener("pointerdown", onPointerDown, true);
-    doc.addEventListener("keydown", onKey);
-
-    return () => {
-      stop();
-      doc.removeEventListener("pointerdown", onPointerDown, true);
-      doc.removeEventListener("keydown", onKey);
-      render(null, host);
-      host.remove();
-    };
-  }, [open]);
-
-  // A read-only box with no file has no actions — render no menu.
-  if (node.readOnly === true && !node.file) {
-    return null as unknown as VNode;
-  }
-
-  return h(
-    "button",
-    {
-      ref: anchorRef,
-      type: "button",
-      "aria-label": "File options",
-      class:
-        "shrink-0 px-1 text-toolbox-muted hover:text-toolbox-text select-none opacity-60 hover:opacity-100",
-      onClick: (e: Event) => {
-        e.stopPropagation();
-        setOpen((o) => !o);
-      },
-    },
-    "⋯",
-  ) as VNode;
-}
-
 // Toggle the drag-hover ring on the file box (module-scoped: captures nothing).
 function setDragActive(e: Event, active: boolean): void {
   const box = e.currentTarget as HTMLElement;
@@ -357,7 +85,71 @@ function setDragActive(e: Event, active: boolean): void {
   box.classList.toggle("ring-focused", active);
 }
 
-export function fileToPreact(node: Extract<Node, { kind: "file" }>): VNode {
+export function fileToPreact(node: FileNode): VNode {
+  return h(FileBox, { node }) as VNode;
+}
+
+// The box. It owns whether the command menu is open, so a tap on the box and
+// the ⋯ button open the same menu. It is a component (not a plain function)
+// because that state must survive the runtime's per-frame re-render.
+function FileBox({ node }: { node: FileNode }): VNode {
+  const [open, setOpen] = useState(false);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  // `node` is a fresh object each frame. Keep it in a ref and depend the effect
+  // only on `open`, or the menu would be rebuilt every frame and break clicks.
+  const nodeRef = useRef(node);
+  nodeRef.current = node;
+
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!open || !box) {
+      return undefined;
+    }
+    const env = { doc: box.ownerDocument };
+    return openCommandMenu({
+      anchor: box,
+      actions: fileActions(nodeRef.current, env),
+      onChoose: (action) => {
+        // Run the action of the latest node: the one in the menu may be stale.
+        const latest = fileActions(nodeRef.current, env).find((a) => a.id === action.id);
+        void (latest ?? action).run();
+        setOpen(false);
+        box.focus();
+      },
+      onClose: (refocus) => {
+        setOpen(false);
+        if (refocus) {
+          box.focus();
+        }
+      },
+      onPaste: (data) => {
+        if (nodeRef.current.readOnly === true) {
+          return false;
+        }
+        const files = filesFromDataTransfer(data);
+        if (files.length === 0) {
+          return false;
+        }
+        nodeRef.current.resolve(files);
+        return true;
+      },
+    });
+  }, [open]);
+
+  return fileBoxVNode(node, { open, setOpen, boxRef });
+}
+
+// The box and its ⋯ button, as vnodes, for the given menu state. Split from
+// FileBox so tests can read the box's handlers without mounting it.
+export function fileBoxVNode(
+  node: FileNode,
+  menu: {
+    open: boolean;
+    setOpen: (update: boolean | ((open: boolean) => boolean)) => void;
+    boxRef: { current: HTMLDivElement | null };
+  },
+): VNode {
+  const { open, setOpen, boxRef } = menu;
   const f = node.file;
   const readOnly = node.readOnly === true;
   // Pre-read text contents so a drag-out can publish them as `text/plain`.
@@ -436,7 +228,7 @@ export function fileToPreact(node: Extract<Node, { kind: "file" }>): VNode {
   const dragOut = f
     ? {
         draggable: true,
-        title: "Drag this file out",
+        title: "Tap for actions, or drag this file out",
         onDragStart: (e: DragEvent) => {
           startFileDragOut(e, f);
         },
@@ -444,15 +236,55 @@ export function fileToPreact(node: Extract<Node, { kind: "file" }>): VNode {
       }
     : {};
 
+  // A box with a file opens the menu on a tap or click, and on Enter or Space
+  // when the box itself has focus. A native drag does not fire `click`, so
+  // dragging the box out never opens it. It is focusable even when read-only.
+  const openOnTap = f
+    ? {
+        tabindex: 0,
+        onClick: () => {
+          setOpen((o) => !o);
+        },
+        onKeyDown: (e: KeyboardEvent) => {
+          if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
+            e.preventDefault();
+            setOpen(true);
+          }
+        },
+      }
+    : {};
+
+  // A read-only box with no file has no actions, so it shows no ⋯ button.
+  const hasMenu = !(readOnly && !f);
+
   return h("div", {
+    ref: boxRef,
     "data-toolbox-file": "",
     class: `border ${readOnly ? "border-solid" : "border-dashed"} border-toolbox-border rounded px-3 py-4 bg-toolbox-deepest select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focused${f ? " cursor-grab active:cursor-grabbing" : ""}`,
     ...intake,
+    ...openOnTap,
     ...dragOut,
     children: [
       h("div", { class: "flex items-start gap-2" }, [
         h("div", { class: "flex-1 min-w-0" }, body),
-        h(FileMenu, { node }),
+        hasMenu
+          ? h(
+              "button",
+              {
+                type: "button",
+                "aria-label": "File options",
+                "aria-haspopup": "dialog",
+                "aria-expanded": open,
+                class:
+                  "shrink-0 px-1 text-toolbox-muted hover:text-toolbox-text select-none opacity-60 hover:opacity-100 pointer-coarse:size-10 pointer-coarse:text-xl",
+                onClick: (e: Event) => {
+                  e.stopPropagation();
+                  setOpen((o) => !o);
+                },
+              },
+              "⋯",
+            )
+          : null,
       ]),
     ],
   }) as VNode;
