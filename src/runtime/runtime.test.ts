@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { createTestRuntime, type Api } from "./runtime.ts";
 import { type Ui } from "./collector.ts";
 import { launchToolFromModule } from "./launch.ts";
@@ -40,6 +40,73 @@ function toggleTool(): {
     runtime.render();
   };
   return { runtime, open: set(true), shut: set(false) };
+}
+
+// Every string in a vnode tree, so renderInstance output can be read without a DOM.
+function strings(v: unknown, out: string[] = []): string[] {
+  if (typeof v === "string") {
+    out.push(v);
+  } else if (Array.isArray(v)) {
+    for (const c of v) {
+      strings(c, out);
+    }
+  } else if (typeof v === "object" && v !== null) {
+    for (const c of Object.values(v)) {
+      strings(c, out);
+    }
+  }
+  return out;
+}
+
+function crashSetup() {
+  const runtime = createTestRuntime();
+  let broken = false;
+  let message = "boom";
+  let crashApi: Api | null = null;
+  let counterApi: Api | null = null;
+  let counterRenders = 0;
+  const crash = runtime.launchTool({
+    manifestId: "crash",
+    name: "Crash test",
+    loader: (api) => {
+      crashApi = api;
+      api.onRender = () => {
+        if (broken) {
+          throw new Error(message);
+        }
+        api.ui.label("fine");
+      };
+    },
+  });
+  const counter = runtime.launchTool({
+    manifestId: "counter",
+    name: "Counter",
+    loader: (api) => {
+      counterApi = api;
+      api.onRender = () => {
+        counterRenders++;
+        api.ui.label("counter ok");
+      };
+    },
+  });
+  return {
+    runtime,
+    crash,
+    counter,
+    breakIt: (m = "boom") => {
+      broken = true;
+      message = m;
+      crashApi!.requestUpdate();
+    },
+    fix: () => {
+      broken = false;
+      crashApi!.requestUpdate();
+    },
+    pokeCounter: () => {
+      counterApi!.requestUpdate();
+    },
+    renders: () => counterRenders,
+  };
 }
 
 describe("runtime", () => {
@@ -880,6 +947,117 @@ describe("runtime", () => {
       const before = runtime.updateCount;
       runtime.dispose();
       expect(runtime.updateCount).toBeGreaterThan(before);
+    });
+  });
+
+  describe("crash isolation (issue #35)", () => {
+    it("render() does not throw and still renders the other tool", () => {
+      const t = crashSetup();
+      t.runtime.render();
+      t.breakIt();
+      expect(() => t.runtime.render()).not.toThrow();
+      expect(
+        t.runtime.windowTree.some((w) => w.id === `${t.counter.instanceId}::__main__`),
+      ).toBeTruthy();
+    });
+
+    it("draws a Crash notice on the instance's main Slot with the tool name and message", () => {
+      const t = crashSetup();
+      t.runtime.render();
+      t.breakIt("kaput");
+      t.runtime.render();
+      const notice = t.runtime.windowTree.filter((w) => w.id.startsWith(t.crash.instanceId));
+      expect(notice).toHaveLength(1);
+      expect(notice[0].id).toBe(`${t.crash.instanceId}::__main__`);
+      expect(notice[0].title).toBe("Crash test");
+      expect(strings(notice[0].children).join(" ")).toContain("kaput");
+      expect(notice[0].onClose).toBeTypeOf("function");
+    });
+
+    it("renderInstance() does not throw and shows the Crash notice", () => {
+      const t = crashSetup();
+      t.runtime.renderInstance(t.crash.instanceId);
+      t.breakIt("kaput");
+      let vnode: unknown;
+      expect(() => {
+        vnode = t.runtime.renderInstance(t.crash.instanceId);
+      }).not.toThrow();
+      expect(strings(vnode).join(" ")).toContain("kaput");
+      expect(t.runtime.renderInstance(t.counter.instanceId)).toBeTruthy();
+    });
+
+    it("treats an async declarator as a crash", () => {
+      const runtime = createTestRuntime();
+      const info = runtime.launchTool({
+        manifestId: "a",
+        name: "Async",
+        loader: (api) => {
+          api.onRender = (async () => {}) as () => void;
+        },
+      });
+      expect(() => runtime.render()).not.toThrow();
+      const w = runtime.windowTree.find((x) => x.id === `${info.instanceId}::__main__`);
+      expect(strings(w!.children).join(" ")).toContain("synchronous");
+    });
+
+    it("still notifies subscribers when a declarator throws", async () => {
+      const t = crashSetup();
+      let notified = 0;
+      t.runtime.subscribe(() => {
+        notified++;
+      });
+      await Promise.resolve();
+      const before = notified;
+      t.breakIt();
+      await Promise.resolve();
+      expect(notified).toBeGreaterThan(before);
+    });
+
+    it("recovers: the real windows come back once the declarator succeeds again", () => {
+      const t = crashSetup();
+      t.runtime.render();
+      t.breakIt();
+      t.runtime.render();
+      t.fix();
+      t.runtime.render();
+      const w = t.runtime.windowTree.find((x) => x.id === `${t.crash.instanceId}::__main__`);
+      expect(strings(w!.children).join(" ")).toContain("fine");
+      expect(strings(w!.children).join(" ")).not.toContain("boom");
+    });
+
+    it("does not re-run other instances' declarators because of a crash", () => {
+      const t = crashSetup();
+      t.runtime.render();
+      const before = t.renders();
+      t.breakIt();
+      t.runtime.render();
+      expect(t.renders()).toBe(before);
+    });
+
+    it("logs the original error once, again only for a new message or after a success", () => {
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const t = crashSetup();
+        t.runtime.render();
+        t.breakIt("one");
+        t.runtime.render();
+        t.breakIt("one");
+        t.runtime.render();
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect(
+          spy.mock.calls[0].some((a) => a instanceof Error && a.message === "one"),
+        ).toBeTruthy();
+        t.breakIt("two");
+        t.runtime.render();
+        expect(spy).toHaveBeenCalledTimes(2);
+        t.fix();
+        t.runtime.render();
+        t.breakIt("two");
+        t.runtime.render();
+        expect(spy).toHaveBeenCalledTimes(3);
+      } finally {
+        spy.mockRestore();
+      }
     });
   });
 
