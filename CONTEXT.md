@@ -33,6 +33,16 @@ they do, meaning the Window sizes to its content. A user's size outranks the
 width a tool asks for with `ui.window.setWidth`.
 _Avoid_: window state, placement, cell
 
+**Crash notice**:
+What the **Runtime** draws in place of a **Tool**'s **Windows** for a frame whose
+**Declarator** threw: one main **Window** on the Tool's own main **Slot**, titled
+with the Tool's name, saying it hit an error and showing the error's message. Its
+close button closes the Tool. A crash is per frame: the next time the Tool is
+collected the Declarator runs again, and if it succeeds the real Windows return.
+The Tool's own state is untouched. The error also goes to `console.error`, once per
+distinct message until a frame succeeds. Covers the Declarator only, not a
+**Custom widget**'s render, ticks, event handlers or `init`.
+
 **Dormant slot**:
 A **Slot** whose `present` is false — the tool is running but is not declaring
 that **Window** this frame. It renders nothing and can never be focused or

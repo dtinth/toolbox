@@ -56,3 +56,14 @@ renderer→DOM testing posture).
 - **Cross-cutting redraws need explicit fan-out.** Anything genuinely global (focus
   ring today; a future theme toggle) must enumerate the instances it affects rather
   than relying on one big re-render. This is a small, explicit cost.
+
+## Update, 2026-12-03: the isolation claim for the declarator
+
+Per-instance roots alone did not keep the "isolate a throw" promise for the
+declarator: it runs in the Runtime's scheduled render, outside any Preact root, so
+one throwing Tool stopped every Tool's redraw and the host's notifications (issue
+#35). The Runtime now catches a throw from one instance's Declarator, logs it, and
+draws a Crash notice for that frame instead of that instance's Windows. Other
+instances are neither re-run nor blocked, and subscribers are still notified. A
+throw from a Custom widget's Preact render, a tick, an event handler or `init` is
+still not covered.
