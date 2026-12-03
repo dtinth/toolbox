@@ -1,4 +1,4 @@
-import { Fragment, h, render, type VNode } from "preact";
+import { Component, Fragment, h, render, type VNode } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
 import { type ChildNode, type MenuNode, type Node, type WindowNode } from "./collector.ts";
@@ -190,7 +190,7 @@ export function renderNode(node: Node, renderChild: (child: ChildNode) => VNode)
       return h(CopyableText, { node }) as VNode;
     }
     case "custom": {
-      return h(CustomWidget, { render: node.render }) as VNode;
+      return h(WidgetBoundary, { render: node.render }) as VNode;
     }
     case "identityGroup": {
       // A collector marker, stripped by mapChildren before it ever reaches here;
@@ -207,8 +207,64 @@ export function renderNode(node: Node, renderChild: (child: ChildNode) => VNode)
 // survives redraws as long as its (group, position) key is stable. Reading a
 // signal inside render() auto-subscribes this component (@preact/signals), so a
 // signal write repaints just this widget, without re-running onRender.
-function CustomWidget({ render: renderWidget }: { render: () => unknown }): VNode {
+export function CustomWidget({ render: renderWidget }: { render: () => unknown }): VNode {
   return renderWidget() as VNode;
+}
+
+interface WidgetBoundaryState {
+  render: (() => unknown) | null;
+  error: { message: string } | null;
+}
+
+// Contains a throw from one Custom widget's render (on mount or on a later
+// signal-driven repaint) to that widget: the rest of its Window, its tool and
+// every other tool carry on. The tool's next frame supplies a fresh closure, and
+// a new closure is the cue to try the widget again. The error is logged once per
+// failure, not on every repaint of the fallback.
+export class WidgetBoundary extends Component<{ render: () => unknown }, WidgetBoundaryState> {
+  private lastLogged: string | null = null;
+
+  constructor(props: { render: () => unknown }) {
+    super(props);
+    this.state = { render: null, error: null };
+  }
+
+  static getDerivedStateFromProps(
+    props: { render: () => unknown },
+    state: WidgetBoundaryState,
+  ): Partial<WidgetBoundaryState> | null {
+    return props.render === state.render ? null : { render: props.render, error: null };
+  }
+
+  static getDerivedStateFromError(error: unknown): Partial<WidgetBoundaryState> {
+    return { error: { message: error instanceof Error ? error.message : String(error) } };
+  }
+
+  componentDidCatch(error: unknown): void {
+    const message = error instanceof Error ? error.message : String(error);
+    if (this.lastLogged !== message) {
+      console.error("A custom widget crashed while rendering:", error);
+    }
+    this.lastLogged = message;
+  }
+
+  componentDidUpdate(): void {
+    if (this.state.error === null) {
+      this.lastLogged = null;
+    }
+  }
+
+  render(): VNode {
+    const { error } = this.state;
+    if (error === null) {
+      return h(CustomWidget, { render: this.props.render }) as VNode;
+    }
+    return h(
+      "div",
+      { role: "alert", class: "text-xs text-red-600" },
+      `This widget hit an error: ${error.message}`,
+    ) as VNode;
+  }
 }
 
 /**
