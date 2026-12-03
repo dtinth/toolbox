@@ -46,3 +46,6 @@ later.
 - **No content preview in v1.** The first blob-inspector tool shows metadata
   only; `ui.image` and type-aware previews are deferred to later bullets so
   this work does not balloon into a third new primitive.
+
+> **Note (2026-12-03):** `PLAN.md` was rewritten in #47 and no longer has the
+> lines this ADR mentions. Its "Not built yet" section still lists `ui.dropArea`.
