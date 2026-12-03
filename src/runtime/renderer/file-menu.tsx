@@ -4,7 +4,7 @@ import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/d
 import { fuzzyFilter } from "../fuzzy.ts";
 import { type FileAction } from "./file-actions.ts";
 
-const GROUP_ORDER = ["in", "out", "clear"] as const;
+const GROUP_ORDER = ["in", "out", "send", "clear"] as const;
 
 // With no query the actions keep their groups, in group order. With a query the
 // best fuzzy match comes first and the groups no longer matter.

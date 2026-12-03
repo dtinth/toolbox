@@ -13,6 +13,11 @@ function env(navigator: Record<string, unknown> = {}) {
   return { doc: { defaultView: { navigator } } as unknown as Document };
 }
 
+const sendTargets = () => [
+  { id: "a", label: "Send to A", run: () => {} },
+  { id: "new:b", label: "Open in new B", run: () => {} },
+];
+
 const ids = (n: FileNode, e = env()) => fileActions(n, e).map((a) => a.id);
 
 describe("fileActions", () => {
@@ -96,5 +101,18 @@ describe("fileActions", () => {
     share.mockRejectedValueOnce(new Error("denied"));
     await run();
     expect(notify).toHaveBeenCalledWith("Could not share: denied", "error");
+  });
+
+  it("puts the send actions after export and before clear, for any box with a file", () => {
+    const actions = fileActions(node({ file: zipFile, clear: () => {}, sendTargets }), env());
+    expect(actions.map((a) => [a.id, a.group]).slice(-4)).toStrictEqual([
+      ["download", "out"],
+      ["send:a", "send"],
+      ["send:new:b", "send"],
+      ["clear", "clear"],
+    ]);
+    expect(ids(node({ file: zipFile, readOnly: true, sendTargets }))).toContain("send:a");
+    // An empty box has nothing to send.
+    expect(ids(node({ sendTargets }))).toStrictEqual(["choose", "paste"]);
   });
 });

@@ -103,6 +103,30 @@ const setNavigator = (props: Record<string, unknown>) => {
   }
 };
 
+// Helpers for the send tests.
+const noPlace: ToolInit = (api) => {
+  api.onRender = () => {
+    api.ui.label("No box here");
+  };
+};
+const initThrows: ToolInit = () => {
+  throw new Error("init broke");
+};
+const sourceBox = () =>
+  [...document.querySelectorAll<HTMLElement>("[data-toolbox-file]")].find((b) =>
+    b.textContent.includes("note.txt"),
+  )!;
+const openMenu = async (m: Mounted) => {
+  await m.click(sourceBox());
+};
+const options = () =>
+  [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent ?? "");
+// The send items only: "Open in new tab" is another action.
+const sendItems = () =>
+  options().filter(
+    (o) => o.startsWith("Send to ") || (o.startsWith("Open in new ") && o !== "Open in new tab"),
+  );
+
 describe("Host in a DOM", () => {
   let mounted: Mounted | null = null;
   let errors: ReturnType<typeof vi.spyOn>;
@@ -463,6 +487,135 @@ describe("Host in a DOM", () => {
       await mounted.click(box());
       await mounted.click(option("Clear")!);
       expect(mounted.queryByText("old.txt")).toBeNull();
+    });
+  });
+  describe("send to another tool", () => {
+    const shared = new File(["hello"], "note.txt", { type: "text/plain" });
+    const source: ToolInit = (api) => {
+      api.onRender = () => {
+        api.ui.file(shared, { readOnly: true });
+      };
+    };
+
+    it("sends the file to a running tool, which gets the same File and comes forward", async () => {
+      const got: File[] = [];
+      mounted = mount({
+        tools: { source, inbox: editable(null, got) },
+        accepts: { source: ["*/*"], inbox: ["*/*"] },
+      });
+      await mounted.launch("inbox");
+      await mounted.launch("source");
+      const inbox = mounted.runtime.toolInstances()[0].instanceId;
+      expect(mounted.runtime.activeWindowId).not.toBe(`${inbox}::__main__`);
+      await openMenu(mounted);
+      expect(options()).toContain("Send to inbox");
+      // The tool that owns the box is not offered, and "Open in new" is.
+      expect(options()).not.toContain("Send to source");
+      expect(options()).toContain("Open in new source");
+      await mounted.click(option("Send to inbox")!);
+      expect(got).toStrictEqual([shared]);
+      expect(mounted.runtime.activeWindowId).toBe(`${inbox}::__main__`);
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+    });
+
+    it("opens a new instance and delivers the file to it", async () => {
+      const got: File[] = [];
+      mounted = mount({
+        tools: { source, inbox: editable(null, got) },
+        accepts: { inbox: ["text/*"] },
+      });
+      await mounted.launch("source");
+      await openMenu(mounted);
+      expect(options()).toContain("Open in new inbox");
+      await mounted.click(option("Open in new inbox")!);
+      await mounted.settle();
+      expect(mounted.runtime.toolInstances().map((i) => i.manifestId)).toStrictEqual([
+        "source",
+        "inbox",
+      ]);
+      expect(got).toStrictEqual([shared]);
+    });
+
+    it("offers only the tools that take this type, and none for an empty box", async () => {
+      mounted = mount({
+        tools: { source, inbox: editable(null, []), empty: editable(null, []) },
+        accepts: { inbox: ["image/*"], empty: ["*/*"] },
+      });
+      await mounted.launch("source");
+      await mounted.launch("inbox");
+      await mounted.launch("empty");
+      await openMenu(mounted);
+      expect(sendItems()).toStrictEqual(["Send to empty", "Open in new empty"]);
+      // The empty box (last) has a file-less menu: no send items.
+      const boxes = document.querySelectorAll<HTMLElement>("[data-toolbox-file]");
+      await mounted.click(sourceBox());
+      await mounted.click(boxes[2].querySelector<HTMLElement>('[aria-label="File options"]')!);
+      expect(sendItems()).toStrictEqual([]);
+    });
+
+    it("numbers the labels of two running tools with the same title", async () => {
+      mounted = mount({
+        tools: { source, inbox: editable(null, []) },
+        accepts: { inbox: ["*/*"] },
+      });
+      await mounted.launch("source");
+      await mounted.launch("inbox");
+      await mounted.launch("inbox");
+      await openMenu(mounted);
+      expect(options()).toContain("Send to inbox (1)");
+      expect(options()).toContain("Send to inbox (2)");
+    });
+
+    it("says so when the target has no place for a file", async () => {
+      mounted = mount({
+        tools: { source, plain: noPlace },
+        accepts: { plain: ["*/*"] },
+      });
+      await mounted.launch("source");
+      await mounted.launch("plain");
+      await openMenu(mounted);
+      await mounted.click(option("Send to plain")!);
+      expect(mounted.getByText("plain has no place for a file.")).toBeTruthy();
+    });
+
+    it("says so when a new instance has no place for a file", async () => {
+      mounted = mount({
+        tools: { source, plain: noPlace },
+        accepts: { plain: ["*/*"] },
+      });
+      await mounted.launch("source");
+      await openMenu(mounted);
+      await mounted.click(option("Open in new plain")!);
+      await mounted.settle();
+      expect(mounted.getByText("plain has no place for a file.")).toBeTruthy();
+    });
+
+    it("says so when a new instance crashes on load", async () => {
+      mounted = mount({
+        tools: { source, broken: initThrows },
+        accepts: { broken: ["*/*"] },
+      });
+      await mounted.launch("source");
+      await openMenu(mounted);
+      await mounted.click(option("Open in new broken")!);
+      await mounted.settle();
+      expect(mounted.getByText("broken had an error, so it did not get the file.")).toBeTruthy();
+    });
+
+    it("sends to a running tool in a locked embed, with no Open in new", async () => {
+      const got: File[] = [];
+      mounted = mount({
+        kind: "embed",
+        tools: { source, inbox: editable(null, got) },
+        accepts: { source: ["*/*"], inbox: ["*/*"] },
+      });
+      await mounted.launch("source");
+      await mounted.launch("inbox");
+      await openMenu(mounted);
+      expect(options()).toContain("Send to inbox");
+      expect(sendItems()).toStrictEqual(["Send to inbox"]);
+      await mounted.click(option("Send to inbox")!);
+      expect(got).toStrictEqual([shared]);
     });
   });
 });
