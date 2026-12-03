@@ -5,7 +5,9 @@ const BROKEN_FOR_MS = 5000;
 // A tool that breaks on demand, to try each way a tool can fail in a browser:
 // its declarator, a tick subscriber, or a Custom widget. Each stays broken for a
 // few seconds and then recovers by itself. A crashed frame draws no button, so
-// recovery cannot depend on one. (An init that throws is `Crash test (init)`.)
+// recovery cannot depend on one. "Break the tick for good" never recovers by
+// itself: only the notice's Restart gets out of it. (An init that throws is
+// `Crash test (init)`.)
 export default function init(api: Api) {
   const { h } = api.preact;
   let declaratorBrokenUntil = 0;
@@ -33,6 +35,13 @@ export default function init(api: Api) {
     });
   };
 
+  const breakTickForGood = () => {
+    stopTicking?.();
+    stopTicking = api.tick(() => {
+      throw new Error("Crash test's tick is broken for good; only Restart brings it back.");
+    });
+  };
+
   const breakWidget = () => {
     widgetBrokenUntil = Date.now() + BROKEN_FOR_MS;
     api.requestUpdate();
@@ -47,6 +56,7 @@ export default function init(api: Api) {
     api.ui.label("Working normally.");
     api.ui.button("Break the declarator for 5 seconds", { onClick: breakDeclarator });
     api.ui.button("Break a tick for 5 seconds", { onClick: breakTick });
+    api.ui.button("Break the tick for good", { onClick: breakTickForGood });
     api.ui.button("Break the custom widget for 5 seconds", { onClick: breakWidget });
     api.ui.custom(() => {
       if (Date.now() < widgetBrokenUntil) {

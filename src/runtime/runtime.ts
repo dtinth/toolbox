@@ -228,12 +228,15 @@ interface ToolInstance {
   // its place: `init` (permanent, the tool never got set up) or a tick subscriber
   // (one frame, consumed by the next collect).
   pendingCrash: { error: unknown; permanent: boolean } | null;
+  // The loader that ran (or is running) this instance's `init`, kept so the
+  // Crash notice can run it again. Absent until a loader has been given.
+  loader: ((api: Api) => void) | null;
 }
 
 // The Crash notice: stands in for an instance's windows for a frame whose
 // declarator threw. One main Window on the instance's own main Slot, so it
 // keeps its place; the default close button closes the tool.
-function crashNotice(instance: ToolInstance, error: unknown): WindowNode[] {
+function crashNotice(instance: ToolInstance, error: unknown, restart: () => void): WindowNode[] {
   const message = error instanceof Error ? error.message : String(error);
   return [
     {
@@ -242,7 +245,10 @@ function crashNotice(instance: ToolInstance, error: unknown): WindowNode[] {
       title: instance.info.name,
       children: [
         { kind: "label", text: "This tool hit an error." },
-        { kind: "label", text: message },
+        { kind: "copyableText", text: message },
+        ...(instance.loader
+          ? [{ kind: "button" as const, label: "Restart", onClick: restart }]
+          : []),
       ],
       menus: [],
       onClose: () => {
@@ -292,6 +298,7 @@ function collectInstance(instance: ToolInstance): WindowNode[] {
 // Run a tool's init. A throw leaves the tool on the desktop as a permanent
 // Crash notice: it never got set up, so there is nothing to recover to.
 function runInit(instance: ToolInstance, loader: (api: Api) => void): void {
+  instance.loader = loader;
   try {
     loader(instance.api);
   } catch (error) {
@@ -300,6 +307,8 @@ function runInit(instance: ToolInstance, loader: (api: Api) => void): void {
     instance.dirty = true;
   }
 }
+
+const noop = () => {};
 
 function build(): TestRuntime {
   const instances = new Map<string, ToolInstance>();
@@ -377,17 +386,28 @@ function build(): TestRuntime {
   }
 
   function buildApi(instance: ToolInstance): Api {
+    // A restart builds a new Api and the old one goes inert: every call that
+    // would reach the instance does nothing instead, so a timer or promise left
+    // over from the old run cannot redraw, crash or close the new one.
+    const live = () => instance.api === api;
+    const dialog = dialogCenter.forInstance(instance.info.instanceId);
     const api: Api = {
       onRender: () => {},
       ui,
       preact: preactApi,
       tw,
       requestUpdate: () => {
+        if (!live()) {
+          return;
+        }
         instance.dirty = true;
         updates++;
         scheduleRender();
       },
       tick(cb: () => void) {
+        if (!live()) {
+          return () => {};
+        }
         instance.tickSubscribers.add(cb);
         // Hosts start the animation loop from a notification; without one, a
         // tick subscribed after init would sit idle until something else
@@ -396,14 +416,27 @@ function build(): TestRuntime {
         // nothing dirty.
         scheduleRender();
         return () => {
-          instance.tickSubscribers.delete(cb);
+          if (live()) {
+            instance.tickSubscribers.delete(cb);
+          }
         };
       },
       toast: {
-        show: (message, opts) => toastCenter.show(instance.info.instanceId, message, opts),
+        show: (message, opts) =>
+          live()
+            ? toastCenter.show(instance.info.instanceId, message, opts)
+            : { update: () => {}, dismiss: () => {} },
       },
-      dialog: dialogCenter.forInstance(instance.info.instanceId),
+      dialog: {
+        pick: (items, opts) => (live() ? dialog.pick(items, opts) : Promise.resolve(undefined)),
+        input: (opts) => (live() ? dialog.input(opts) : Promise.resolve(undefined)),
+      },
       withProgress: async (options, task) => {
+        if (!live()) {
+          // The task is the old run's own work: let it finish and hand back its
+          // result, with no toast to show it on.
+          return task({ report: () => {} });
+        }
         const instanceId = instance.info.instanceId;
         const handle = toastCenter.show(instanceId, options.title, { loading: true });
         let current = 0;
@@ -432,13 +465,17 @@ function build(): TestRuntime {
         }
       },
       dispose: () => {
-        closeTool(instance.info.instanceId);
+        if (live()) {
+          closeTool(instance.info.instanceId);
+        }
       },
     };
     Object.defineProperty(api, "onRender", {
-      get: () => instance.onRender,
+      get: () => (live() ? instance.onRender : noop),
       set: (fn: () => void) => {
-        instance.onRender = fn;
+        if (live()) {
+          instance.onRender = fn;
+        }
       },
       configurable: true,
       enumerable: true,
@@ -474,6 +511,7 @@ function build(): TestRuntime {
       cache: null,
       lastFailure: null,
       pendingCrash: null,
+      loader: null,
     };
     const api = buildApi(instance);
     instance.api = api;
@@ -498,6 +536,28 @@ function build(): TestRuntime {
     instance.state = "ready";
     instance.dirty = true;
     runInit(instance, loader);
+    scheduleRender();
+  }
+
+  // Run a crashed tool's `init` again, same instance id. What the user arranged
+  // stays (the Slots, the Layout); what the tool held goes (ticks, toasts,
+  // dialogs, its declarator, the crash). The tool gets a fresh Api and the old
+  // one goes inert.
+  function restartTool(instanceId: string): void {
+    const instance = instances.get(instanceId);
+    if (!instance?.loader || instance.state !== "ready") {
+      return;
+    }
+    toastCenter.dismissForInstance(instanceId);
+    dialogCenter.cancelForInstance(instanceId);
+    instance.tickSubscribers = new Set();
+    instance.onRender = () => {};
+    instance.pendingCrash = null;
+    instance.lastFailure = null;
+    instance.cache = null;
+    instance.dirty = true;
+    instance.api = buildApi(instance);
+    runInit(instance, instance.loader);
     scheduleRender();
   }
 
@@ -567,7 +627,9 @@ function build(): TestRuntime {
       console.error(`Tool "${instance.info.name}" crashed:`, error);
     }
     instance.lastFailure = message;
-    return crashNotice(instance, error);
+    return crashNotice(instance, error, () => {
+      restartTool(instance.info.instanceId);
+    });
   }
 
   // Per-instance composition (one Preact root per instance, ADR-0008). Returns
