@@ -78,3 +78,18 @@ wrapped in an error boundary: only that widget is replaced by a short error, and
 `DesktopRoots.sync` no longer lets one instance's failed mount stop the others
 being drawn. Event handlers stay uncovered: the browser reports them and nothing
 else breaks.
+
+## Update, 2026-12-03: one path, issue #41
+
+The combined path is gone. `renderInstance(id)` is the only way an instance's
+frame is made: collect (or reuse the cache), place its windows scoped to the
+instance, remember their titles and close handlers, build the vnodes with the one
+`toPreact`, which returns a bare fragment. `render()` is no longer on `Runtime`;
+`TestRuntime.render()` only calls `renderInstance` for each instance in order, so a
+test places windows exactly as the app does.
+
+The scheduled update (a microtask) no longer collects or builds vnodes. It
+notifies subscribers, and the host pulls frames. Everything that used to be filled
+in by that hidden render — window titles and close handlers, the dormancy sweep,
+what `arrangement()` keeps — is therefore filled in by a pull, and is only as fresh
+as the last one. A Runtime with no host drawing it never marks a window dormant.
