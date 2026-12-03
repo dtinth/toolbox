@@ -2,6 +2,18 @@ import { Component, h, type VNode } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { type ChildNode, type Node } from "../collector.ts";
 import { fileToPreact } from "./file-input.tsx";
+import { renderTextarea, renderTextInput } from "./fields.tsx";
+
+const BUTTON_BASE =
+  "rounded px-3 py-1 min-h-8 pointer-coarse:min-h-11 text-sm border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focused";
+const BUTTON_VARIANTS = {
+  default:
+    "bg-toolbox-content border-toolbox-border-light text-toolbox-text hover:bg-[#454443] active:bg-toolbox-deepest",
+  primary:
+    "bg-toolbox-accent border-transparent text-toolbox-deepest font-medium hover:brightness-110 active:brightness-90",
+  subtle:
+    "bg-transparent border-transparent text-toolbox-text hover:bg-toolbox-content active:bg-toolbox-deepest",
+};
 
 /**
  * Pure node renderer: converts a single leaf/row Node to a VNode.
@@ -12,51 +24,46 @@ import { fileToPreact } from "./file-input.tsx";
 export function renderNode(node: Node, renderChild: (child: ChildNode) => VNode): VNode {
   switch (node.kind) {
     case "label": {
-      return h("div", null, node.text) as VNode;
+      return h(
+        "div",
+        { class: node.tone === "muted" ? "text-xs text-toolbox-muted mt-1.5 mb-1" : undefined },
+        node.text,
+      ) as VNode;
     }
     case "button": {
       return h(
         "button",
         {
-          class:
-            "bg-toolbox-content border border-toolbox-border-light rounded px-3 py-1.5 text-sm text-toolbox-text hover:bg-[#454443] active:bg-toolbox-deepest transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focused",
+          type: "button",
+          class: `${BUTTON_BASE} ${BUTTON_VARIANTS[node.variant ?? "default"]}`,
           onClick: node.onClick,
         },
         node.label,
       ) as VNode;
     }
     case "row": {
+      // Fields in a row share the free width. A labelled field lines its box up
+      // with the buttons beside it, so the row aligns to the bottom then.
+      const hasLabel = node.children.some(
+        (c) => (c.kind === "textInput" || c.kind === "textarea") && c.label !== undefined,
+      );
+      const renderItem = (child: ChildNode): VNode =>
+        child.kind === "textInput" || child.kind === "textarea"
+          ? (h("div", { class: "min-w-0 flex-1" }, renderChild(child)) as VNode)
+          : renderChild(child);
       return h(
         "div",
-        { class: "flex flex-row items-center gap-2" },
-        ...mapChildren(node.children, renderChild),
+        {
+          class: `flex flex-row ${node.wrap === true ? "flex-wrap" : ""} ${hasLabel ? "items-end" : "items-center"} gap-2`,
+        },
+        ...mapChildren(node.children, renderItem),
       ) as VNode;
     }
     case "textInput": {
-      return h("input", {
-        type: "text",
-        value: node.value,
-        placeholder: node.placeholder,
-        onInput: (e: Event) => {
-          const target = e.currentTarget as HTMLInputElement;
-          node.onChange?.(target.value);
-        },
-        class:
-          "bg-toolbox-deepest border border-toolbox-border rounded px-2 py-1 text-sm text-toolbox-text placeholder-toolbox-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focused",
-      }) as VNode;
+      return renderTextInput(node);
     }
     case "textarea": {
-      return h("textarea", {
-        value: node.value,
-        placeholder: node.placeholder,
-        rows: node.rows ?? 6,
-        onInput: (e: Event) => {
-          const target = e.currentTarget as HTMLTextAreaElement;
-          node.onChange?.(target.value);
-        },
-        class:
-          "bg-toolbox-deepest border border-toolbox-border rounded px-2 py-1 text-sm text-toolbox-text placeholder-toolbox-muted font-mono w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focused",
-      }) as VNode;
+      return renderTextarea(node);
     }
     case "checkbox": {
       return h(

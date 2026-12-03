@@ -401,6 +401,16 @@ inline with the current one visible. A pure `ui.*` node (the runtime tracks no
 state — the tool owns `value` and re-declares each frame).
 _Avoid_: radio, tabs, toggle group, button group, switch
 
+**Combobox**:
+A `ui.textInput` given `suggestions`. The user types any text, or opens a list
+(on focus, on typing, or with the chevron) and picks one; picking calls
+`onChange` like typing does. The list is host chrome, drawn in the anchor's own
+document. It filters by what is typed and shows all when the text is empty or
+equals one suggestion. `label` (on `textInput` and `textarea`) adds a real
+`<label>`. Also new on `ui`: `button` `variant` (`primary`, `subtle`), `label`
+`tone` (`muted`) and `row` `wrap`. All options are optional.
+_Avoid_: datalist, autocomplete, dropdown, select
+
 ## Relationships
 
 - A **Runtime** hosts zero or more **Tools** simultaneously

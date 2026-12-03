@@ -8,24 +8,22 @@ import {
   TEXT_SCAN_LIMIT,
 } from "./retype.ts";
 
-const PRESETS = [
+const TYPE_SUGGESTIONS = [
   "text/plain",
+  "text/html",
+  "text/csv",
+  "text/markdown",
   "application/json",
+  "application/pdf",
+  "application/zip",
+  "application/gzip",
+  OCTET_STREAM,
   "image/png",
   "image/jpeg",
-  "application/pdf",
-  OCTET_STREAM,
+  "image/webp",
+  "image/gif",
+  "image/svg+xml",
 ];
-
-function formatBytes(n: number): string {
-  if (n < 1024) {
-    return `${n} B`;
-  }
-  if (n < 1024 * 1024) {
-    return `${(n / 1024).toFixed(1)} KB`;
-  }
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 export default function init(api: Api) {
   let input: File | null = null;
@@ -83,35 +81,30 @@ export default function init(api: Api) {
     }
     const current = input;
 
-    api.ui.label(
-      `Now: ${current.type || OCTET_STREAM} · ${formatBytes(current.size)} · ${current.name}`,
-    );
-
-    api.ui.label("New type:");
-    api.ui.textInput(typeText, {
-      placeholder: "text/plain",
-      onChange: (v) => {
-        setType(v.trim());
-      },
+    api.ui.row(() => {
+      api.ui.textInput(typeText, {
+        label: "New type",
+        placeholder: "text/plain",
+        suggestions: TYPE_SUGGESTIONS,
+        onChange: (v) => {
+          setType(v.trim());
+        },
+      });
+      api.ui.button("Detect", {
+        variant: "subtle",
+        onClick: () => void detect(current),
+      });
     });
-    // Rows do not wrap, so the presets go in two short rows.
-    for (const group of [PRESETS.slice(0, 3), PRESETS.slice(3)]) {
-      api.ui.row(() => {
-        for (const preset of group) {
-          api.ui.button(preset, {
-            onClick: () => {
-              setType(preset);
-            },
-          });
-        }
+
+    const valid = isValidMime(typeText);
+    if (!valid) {
+      api.ui.label("The type must look like type/subtype, for example text/plain.", {
+        tone: "muted",
       });
     }
-    api.ui.row(() => {
-      api.ui.button("Detect from content", { onClick: () => void detect(current) });
-    });
 
-    api.ui.label("File name:");
     api.ui.textInput(nameText, {
+      label: "File name",
       placeholder: "file name",
       onChange: (v) => {
         nameText = v;
@@ -119,8 +112,7 @@ export default function init(api: Api) {
       },
     });
 
-    api.ui.label("Result:");
-    if (isValidMime(typeText)) {
+    if (valid) {
       const name = nameText.trim() || "blob";
       const type = typeText.trim().toLowerCase();
       if (
@@ -134,8 +126,8 @@ export default function init(api: Api) {
       }
     } else {
       output = null;
-      api.ui.label("The type must look like type/subtype, for example text/plain.");
     }
+    api.ui.label("Result", { tone: "muted" });
     api.ui.file(output, { readOnly: true, label: "The file with its new type appears here" });
   };
 }

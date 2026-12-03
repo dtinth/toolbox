@@ -149,16 +149,50 @@ export interface Ui {
      */
     setPersistence: (policy: WindowPersistence) => void;
   };
-  label: (text: string) => void;
-  button: (label: string, opts?: { onClick?: () => void }) => void;
-  row: (cb: () => void) => void;
+  /**
+   * A line of text. `tone: "muted"` makes it small and quiet, for hints and
+   * captions. The default tone is normal body text.
+   */
+  label: (text: string, opts?: { tone?: "default" | "muted" }) => void;
+  /**
+   * A button. `variant` sets its weight:
+   * - `"default"`: a plain button.
+   * - `"primary"`: the accent colour, for the main action of a window. Use one
+   *   per window at most.
+   * - `"subtle"`: text-like with no heavy border, for a secondary action.
+   */
+  button: (
+    label: string,
+    opts?: { variant?: "default" | "primary" | "subtle"; onClick?: () => void },
+  ) => void;
+  /**
+   * Lay the children out in a horizontal row. A text field in a row takes the
+   * free width. With `wrap: true` the children flow onto more lines when the
+   * row is too narrow, with even gaps.
+   */
+  row: (cb: () => void, opts?: { wrap?: boolean }) => void;
+  /**
+   * A single-line text field. `label` adds a real `<label>` above it (small and
+   * muted) that screen readers read with the field.
+   *
+   * `suggestions` makes it a **combobox**: the user can type anything, or open
+   * a list (on focus, on typing, or with the chevron) and pick one. The list
+   * filters by what is typed. Picking one calls `onChange(value)`, the same as
+   * typing.
+   */
   textInput: (
     value: string,
-    opts?: { placeholder?: string; onChange?: (v: string) => void },
+    opts?: {
+      label?: string;
+      suggestions?: string[];
+      placeholder?: string;
+      onChange?: (v: string) => void;
+    },
   ) => void;
+  /** A multi-line text field. `label` works as it does for `textInput`. */
   textarea: (
     value: string,
-    opts?: { placeholder?: string; onChange?: (v: string) => void; rows?: number },
+    opts?: { label?: string; placeholder?: string; onChange?: (v: string) => void; rows?: number },
   ) => void;
   checkbox: (
     label: string,
