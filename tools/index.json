@@ -1,8 +1,20 @@
 {
   "tools": [
-    { "id": "hello-world", "name": "Hello, world", "description": "The simplest tool." },
-    { "id": "counter", "name": "Counter", "description": "Click + and - to change the count." },
-    { "id": "echo", "name": "Echo", "description": "Type and see the input echoed back." },
+    {
+      "id": "hello-world",
+      "name": "Hello, world",
+      "description": "The simplest tool."
+    },
+    {
+      "id": "counter",
+      "name": "Counter",
+      "description": "Click + and - to change the count."
+    },
+    {
+      "id": "echo",
+      "name": "Echo",
+      "description": "Type and see the input echoed back."
+    },
     {
       "id": "tap-bpm",
       "name": "Tap BPM",
@@ -26,27 +38,32 @@
     {
       "id": "blob-inspector",
       "name": "Blob Inspector",
-      "description": "Inspect a blob received via file picker, drop, or paste."
+      "description": "Inspect a blob received via file picker, drop, or paste.",
+      "accepts": ["*/*"]
     },
     {
       "id": "retype",
       "name": "Change File Type",
-      "description": "Give a file a new type and name. The bytes stay the same."
+      "description": "Give a file a new type and name. The bytes stay the same.",
+      "accepts": ["*/*"]
     },
     {
       "id": "ipad-frame",
       "name": "iPad Frame",
-      "description": "Drop an iPad screenshot into a device bezel."
+      "description": "Drop an iPad screenshot into a device bezel.",
+      "accepts": ["image/*"]
     },
     {
       "id": "uploader",
       "name": "Uploader",
-      "description": "Upload a file to your endpoint and copy the resulting URL."
+      "description": "Upload a file to your endpoint and copy the resulting URL.",
+      "accepts": ["*/*"]
     },
     {
       "id": "age",
       "name": "age",
-      "description": "Encrypt and decrypt blobs with age (X25519 keys, passkey-protected)."
+      "description": "Encrypt and decrypt blobs with age (X25519 keys, passkey-protected).",
+      "accepts": ["*/*"]
     },
     {
       "id": "tailcat",

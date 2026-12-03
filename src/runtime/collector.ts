@@ -2,6 +2,9 @@ import { chooseFile } from "./file-intake.ts";
 import { type Dialog } from "./dialog-center.ts";
 import type { VNode, WindowPersistence } from "../../api.d.ts";
 
+// The runtime reaches the sender through here: runtime.ts is at its import limit.
+export { createSender, type SendHost } from "./send.ts";
+
 export type { WindowPersistence } from "../../api.d.ts";
 
 export type ButtonVariant = "default" | "primary" | "subtle";
@@ -38,6 +41,10 @@ export type Node =
       clear?: () => void;
       // Show a host toast (the file menu reports copy and paste results with it).
       notify?: (message: string, intent: "info" | "error") => void;
+      // False when the tool gave no `onFile`: dropping a file here does nothing.
+      canReceive?: boolean;
+      // The tools this file can be sent to, asked for when the menu opens.
+      sendTargets?: (file: File) => SendTarget[];
     }
   | { kind: "spinner" }
   | {
@@ -58,6 +65,13 @@ export type Node =
   // A collector-only marker: never rendered itself, it resets the identity
   // cursor for the nodes that follow (group defaults to the next ordinal).
   | { kind: "identityGroup"; group?: string };
+
+// One place a file can be sent from a file box: a running tool, or a new one.
+export interface SendTarget {
+  id: string;
+  label: string;
+  run: () => void;
+}
 
 export type ChildNode = Node | WindowNode;
 
@@ -141,6 +155,8 @@ export interface CollectDeps {
   pick?: Dialog["pick"];
   /** Show a toast for the instance, for host widgets that report a result. */
   notify?: (message: string, intent: "info" | "error") => void;
+  /** The tools a file in this instance's boxes can be sent to. */
+  sendTargets?: (file: File) => SendTarget[];
 }
 
 interface Frame {
@@ -154,6 +170,7 @@ interface CollectState {
   currentMenu: MenuItemNode[] | null;
   pick?: Dialog["pick"];
   notify?: (message: string, intent: "info" | "error") => void;
+  sendTargets?: (file: File) => SendTarget[];
 }
 
 // The collection is synchronous and non-reentrant, so a single module-level
@@ -323,6 +340,7 @@ export const ui: Ui = {
     const onClear = opts.onClear;
     const pick = state.pick;
     const notify = state.notify;
+    const sendTargets = state.sendTargets;
     top(state).children.push({
       kind: "file",
       file,
@@ -332,6 +350,8 @@ export const ui: Ui = {
       // Only expose a clear action when the tool can act on it.
       clear: onClear,
       notify,
+      sendTargets,
+      canReceive: onFile !== undefined,
       // Deliver one File to the tool. A single candidate is delivered
       // synchronously; more than one is disambiguated via the quick pick.
       // (No-op when readOnly / no onFile — the renderer also disables intake.)
@@ -373,6 +393,7 @@ export function collect(declarator: (ui: Ui) => unknown, deps: CollectDeps = {})
     currentMenu: null,
     pick: deps.pick,
     notify: deps.notify,
+    sendTargets: deps.sendTargets,
   };
   active = state;
   try {

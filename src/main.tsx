@@ -5,7 +5,13 @@ import { EmbedHost, Host } from "./app.tsx";
 import { findManifestEntry } from "./app/host.ts";
 import { LayoutLab } from "./app/layout-lab.tsx";
 import { parseRoute, workspaceIdFromName, workspaceUrl } from "./app/route.ts";
-import { createRuntime, loadManifest, type Runtime, type ToolModule } from "./runtime/index.ts";
+import {
+  createRuntime,
+  loadManifest,
+  type Runtime,
+  type ToolInstanceInfo,
+  type ToolModule,
+} from "./runtime/index.ts";
 import {
   autosave,
   createWorkspaceStore,
@@ -43,11 +49,11 @@ async function bootstrap() {
   const runtime: Runtime = createRuntime();
   const route = parseRoute(globalThis.location.search);
 
-  function launchById(id: string, instanceId?: string) {
+  function launchById(id: string, instanceId?: string): ToolInstanceInfo | undefined {
     const entry = findManifestEntry(manifest.tools, id);
     if (!entry) {
       console.error(`Unknown tool: ${id}`);
-      return;
+      return undefined;
     }
     const instance = runtime.launchTool({
       instanceId,
@@ -62,15 +68,20 @@ async function bootstrap() {
         runtime.moduleFailed(instance.instanceId, error);
       }
     })();
+    return instance;
   }
 
   if (route.kind === "embed") {
+    // A locked embed cannot start tools, so its menus offer no "Open in new".
+    runtime.setSendHost({ tools: manifest.tools });
     for (const id of route.toolIds) {
       launchById(id);
     }
     render(<EmbedHost runtime={runtime} />, document.querySelector("#app")!);
     return;
   }
+
+  runtime.setSendHost({ tools: manifest.tools, launch: (id) => launchById(id) });
 
   const store = openWorkspaceStore();
   const baseTitle = document.title;

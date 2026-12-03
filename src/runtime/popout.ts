@@ -32,6 +32,8 @@ export interface PopoutController {
   context: PopoutContext;
   /** Bring back every Window whose id starts with `prefix` (all with ""). */
   popInAll: (prefix: string) => void;
+  /** Bring the Window's popup to the front. False when it is not popped out. */
+  raise: (id: string) => boolean;
   /** Keep a popup's title in step with its Window's. */
   setTitle: (id: string, title: string) => void;
 }
@@ -121,6 +123,14 @@ export function createPopoutController(wm: WindowManager, redraw: () => void): P
           popIn(id);
         }
       }
+    },
+    raise: (id) => {
+      const popup = popups.get(id);
+      if (popup === undefined) {
+        return false;
+      }
+      popup.win.focus();
+      return true;
     },
     setTitle: (id, title) => {
       const popup = popups.get(id);

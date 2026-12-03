@@ -23,6 +23,7 @@ import {
   type Api,
   type ManifestEntry,
   type Runtime,
+  type ToolInstanceInfo,
   type ToolModule,
 } from "../runtime/index.ts";
 import { restoreWorkspace, type Workspace } from "../runtime/workspace.ts";
@@ -34,6 +35,8 @@ export interface MountOptions {
   kind?: "host" | "embed";
   /** Tools that can be launched by manifest id. */
   tools?: Record<string, ToolInit | ToolModule>;
+  /** The MIME patterns a tool takes (`accepts` in its manifest entry), by manifest id. */
+  accepts?: Record<string, string[]>;
   /** Use this runtime instead of a fresh one. */
   runtime?: Runtime;
 }
@@ -103,13 +106,27 @@ const nextFrame = () =>
     });
   });
 
+const MAX_SETTLE_ROUNDS = 12;
+
 export async function settle(): Promise<void> {
-  // Preact batches state updates on a microtask or a timer; the animation loop
-  // uses a frame. Two rounds covers an update that causes another.
-  await nextTimer();
-  await nextFrame();
-  await nextTimer();
-  await nextFrame();
+  // Preact batches state updates on a microtask or a timer, runs effects after
+  // the next frame, and the animation loop uses a frame. An effect can cause
+  // another update (a Host that hides the launcher once a tool runs), so one
+  // fixed count of rounds is a race on a busy machine (#58). Wait until a round
+  // changes nothing on the page. Always at least two rounds.
+  let before = document.body.innerHTML;
+  for (let round = 0; round < MAX_SETTLE_ROUNDS; round++) {
+    // Rounds are in order on purpose: each one waits for the page to react.
+    // eslint-disable-next-line no-await-in-loop
+    await nextTimer();
+    // eslint-disable-next-line no-await-in-loop
+    await nextFrame();
+    const after = document.body.innerHTML;
+    if (round >= 1 && after === before) {
+      return;
+    }
+    before = after;
+  }
 }
 
 function DesktopHarness({
@@ -138,7 +155,17 @@ export function mount(options: MountOptions = {}): Mounted {
   const runtime = options.runtime ?? createRuntime();
   const container = document.createElement("div");
   document.body.append(container);
-  const manifest = Object.keys(tools).map((id) => ({ id, name: id }));
+  const manifest: ManifestEntry[] = Object.keys(tools).map((id) => {
+    const entry: ManifestEntry = { id, name: id };
+    if (options.accepts?.[id] !== undefined) {
+      entry.accepts = options.accepts[id];
+    }
+    return entry;
+  });
+  // Like main.tsx: a locked embed cannot start tools.
+  runtime.setSendHost(
+    kind === "embed" ? { tools: manifest } : { tools: manifest, launch: (id) => start(id) },
+  );
 
   // The Palette launches through the same path as `launch` below.
   const launchFromPalette = (id: string) => {
@@ -172,19 +199,27 @@ export function mount(options: MountOptions = {}): Mounted {
     return found[0];
   };
 
-  async function launch(id: string, instanceId?: string): Promise<void> {
+  // Start the instance now; its module "loads" a moment later, as a real one does.
+  function start(id: string, instanceId?: string): ToolInstanceInfo {
     const tool = tools[id];
     if (tool === undefined) {
       throw new Error(`mount: no tool "${id}" was given`);
     }
     const instance = runtime.launchTool({ instanceId, manifestId: id, name: id });
-    try {
-      const init = typeof tool === "function" ? tool : tool.default;
-      await Promise.resolve();
-      runtime.initializeTool(instance.instanceId, init);
-    } catch (error) {
-      runtime.moduleFailed(instance.instanceId, error);
-    }
+    void (async () => {
+      try {
+        const init = typeof tool === "function" ? tool : tool.default;
+        await Promise.resolve();
+        runtime.initializeTool(instance.instanceId, init);
+      } catch (error) {
+        runtime.moduleFailed(instance.instanceId, error);
+      }
+    })();
+    return instance;
+  }
+
+  async function launch(id: string, instanceId?: string): Promise<void> {
+    start(id, instanceId);
     await settle();
   }
 

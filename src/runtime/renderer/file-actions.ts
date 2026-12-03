@@ -4,8 +4,9 @@ import { filesFromClipboardItems } from "../file-intake.ts";
 export type FileNode = Extract<Node, { kind: "file" }>;
 type Notify = FileNode["notify"];
 
-// The groups keep the menu readable: bring a file IN, take it OUT, or clear it.
-export type FileActionGroup = "in" | "out" | "clear";
+// The groups keep the menu readable: bring a file IN, take it OUT, SEND it to
+// another tool, or clear it.
+export type FileActionGroup = "in" | "out" | "send" | "clear";
 
 export interface FileAction {
   id: string;
@@ -143,8 +144,8 @@ async function shareFile(file: File, doc: Document, notify: Notify): Promise<voi
 }
 
 // The actions of a file box, in menu order. A pure function of the node and the
-// page, so it is easy to test, and a place to add more actions (such as "send
-// to a tool") later: push them into the right group.
+// page, so it is easy to test, and a place to add more actions: push them into
+// the right group.
 export function fileActions(node: FileNode, env: FileActionEnv): FileAction[] {
   const { doc } = env;
   const file = node.file;
@@ -201,6 +202,14 @@ export function fileActions(node: FileNode, env: FileActionEnv): FileAction[] {
         label: "Share…",
         group: "out",
         run: () => shareFile(file, doc, node.notify),
+      });
+    }
+    for (const target of node.sendTargets?.(file) ?? []) {
+      actions.push({
+        id: `send:${target.id}`,
+        label: target.label,
+        group: "send",
+        run: target.run,
       });
     }
     if (editable && node.clear) {

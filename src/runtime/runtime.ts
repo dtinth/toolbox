@@ -1,6 +1,8 @@
 import {
   collect,
+  createSender,
   ui,
+  type SendHost,
   type CollectDeps,
   type ChildNode,
   type Node,
@@ -102,6 +104,11 @@ export interface Runtime {
    */
   moduleFailed: (instanceId: string, error: unknown) => void;
   isLoading: (instanceId: string) => boolean;
+  /**
+   * Tell the runtime which tools exist and whether the page can start one. It
+   * feeds the "Send to" items of a file box. Pass null to clear it.
+   */
+  setSendHost: (host: SendHost | null) => void;
   closeTool: (instanceId: string) => void;
   toolInstances: () => readonly ToolInstanceInfo[];
   readonly isEmpty: boolean;
@@ -332,6 +339,30 @@ function build(): TestRuntime {
   let dockingEnabled = false;
   const popout = createPopoutController(wm, () => {
     requestUpdate();
+  });
+  const sender = createSender({
+    instances: () =>
+      instanceOrder.map((id) => {
+        const instance = instances.get(id)!;
+        return {
+          instanceId: id,
+          manifestId: instance.info.manifestId,
+          name: instance.info.name,
+          ready: instance.state === "ready" && instance.pendingCrash?.permanent !== true,
+          windows: instance.cache,
+        };
+      }),
+    toast: (instanceId, message, intent) => {
+      toastCenter.show(instanceId, message, {
+        intent,
+        duration: intent === "error" ? 6000 : undefined,
+      });
+    },
+    raise: (instanceId) => {
+      const main = scopeId(instanceId, "__main__");
+      focusWindow(main);
+      return popout.raise(main) ? "popout" : "front";
+    },
   });
   /** What each Window drew last: its title, and how to close it. */
   const windowInfo = new Map<
@@ -578,6 +609,7 @@ function build(): TestRuntime {
       }
     }
     instances.delete(instanceId);
+    sender.forget(instanceId);
     const orderIdx = instanceOrder.indexOf(instanceId);
     if (orderIdx !== -1) {
       instanceOrder.splice(orderIdx, 1);
@@ -597,6 +629,7 @@ function build(): TestRuntime {
       return instance.cache;
     }
     let windows: WindowNode[];
+    let status: "loading" | "ok" | "crashed" = "ok";
     const pending = instance.pendingCrash;
     if (pending) {
       // A tick subscriber's throw crashes one frame; an init throw, every frame.
@@ -604,6 +637,7 @@ function build(): TestRuntime {
         instance.pendingCrash = null;
       }
       windows = crashFrame(instance, pending.error);
+      status = "crashed";
     } else {
       try {
         windows = collectInstance(instance, {
@@ -613,17 +647,21 @@ function build(): TestRuntime {
               duration: intent === "error" ? 6000 : undefined,
             });
           },
+          sendTargets: (file) => sender.targetsFor(instance.info.instanceId, file),
         });
         instance.lastFailure = null;
+        status = instance.state === "loading" ? "loading" : "ok";
       } catch (error) {
         // A throwing declarator crashes only this frame of this instance. The
         // notice is cached like any frame, so it is drawn until the instance is
         // next collected (its own requestUpdate, or a tick).
         windows = crashFrame(instance, error);
+        status = "crashed";
       }
     }
     instance.cache = windows;
     instance.dirty = false;
+    sender.rendered(instance.info.instanceId, status);
     return windows;
   }
 
@@ -787,6 +825,7 @@ function build(): TestRuntime {
         duration: 6000,
       });
     },
+    setSendHost: sender.setHost,
     isLoading: (instanceId: string) => instances.get(instanceId)?.state === "loading",
     closeTool,
     toolInstances: () => instanceOrder.map((id) => instances.get(id)!.info),

@@ -144,8 +144,9 @@ _Avoid_: tool code, tool bundle
 
 **Manifest**:
 `public/tools.json` — a curated list of tool entries (`id`, `name`, optional
-`icon`, optional `description`). Only listed tools appear in the launcher;
-unlisted tools can still be developed and tested in isolation.
+`icon`, optional `description`, optional `accepts`). `tools/index.json` holds
+the same list; keep the two in step (a test checks it). Only listed tools appear
+in the launcher; unlisted tools can still be developed and tested in isolation.
 _Avoid_: registry, catalog, index
 
 **Runtime**:
@@ -278,6 +279,29 @@ _external_ data _into_ a tool. Once a file is present it can also leave: the
 the intake entirely — no drop / paste / choose — keeping just the metadata, the
 drag-out handle, and the export menu; tools use it for results.
 _Avoid_: file picker, upload, dropzone, dropArea
+
+**Accepts**:
+The optional `accepts` list of a **Manifest** entry: MIME patterns for the
+**Blob**s the tool takes in its first editable **File input**. A pattern is
+`*/*`, a family such as `image/*`, or an exact type such as `application/pdf`. A
+File with an empty type counts as `application/octet-stream`. It is static (in
+the manifest, not a runtime call), so the **Send to** menu can offer a tool that
+is not loaded yet, and a tool needs no code to opt in. A tool with no file input
+must not list it.
+_Avoid_: handles, mime types, capabilities, registration
+
+**Send to**:
+The `…` menu of a **File input** that holds a File lists the tools that
+**accept** its type, in a "send" group after the export items. _Send to <tool>_
+goes to a running tool (never the one that owns the box); _Open in new <tool>_
+starts a new one (not offered in an **Embed mode** page, which cannot start
+tools). Sending hands the File to the target's first editable File input in its
+main **Window**, as if the user had dropped it there, so its `onFile` runs; the
+target's window comes to the front. A target with no such input shows an error
+**Toast**. Its labels use the window title, and are numbered when two running
+tools would share one. Moves a File between tools without a drag, which is hard
+on touch.
+_Avoid_: share (that is the OS share sheet), transfer, forward, export
 
 **Menu**:
 An in-window menu bar declared with `ui.menu(label, cb)`; each

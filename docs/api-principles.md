@@ -65,7 +65,10 @@ We build one tool at a time. For each tool:
    - **COMMIT** after green+refactor.
 
 4. **Wire the tool into the manifest**, build it, and verify the
-   runtime can load and run it.
+   runtime can load and run it. If the tool's first editable `ui.file` box
+   is a sensible place to send a file, add `accepts` (MIME patterns such as
+   `"*/*"` or `"image/*"`) to its entry, in both `public/tools.json` and
+   `tools/index.json`. See ADR-0011.
 
 5. **Repeat with the next tool.** New tools will reveal new
    capabilities; the runtime grows organically.

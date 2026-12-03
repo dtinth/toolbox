@@ -14,7 +14,8 @@ export type {
   ToolInstanceInfo,
   Slot,
 } from "./runtime.ts";
-export type { Node, WindowNode, Ui } from "./collector.ts";
+export type { SendHost } from "./send.ts";
+export type { Node, SendTarget, WindowNode, Ui } from "./collector.ts";
 export { collect } from "./collector.ts";
 export { toPreact } from "./renderer.tsx";
 export { loadManifest, type Manifest, type ManifestEntry } from "./manifest.ts";
