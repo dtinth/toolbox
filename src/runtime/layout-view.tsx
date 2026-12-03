@@ -366,7 +366,7 @@ function PaneView({
                   aria-label={`Float ${ctx.labelOf(tab)}`}
                   title="Float"
                   onClick={() => ctx.onFloatTab?.(tab)}
-                  class="h-9 w-7 text-toolbox-muted hover:text-toolbox-text"
+                  class="h-9 w-7 text-toolbox-muted hover:text-toolbox-text pointer-coarse:w-10 pointer-coarse:text-lg"
                 >
                   ⇱
                 </button>
@@ -377,7 +377,7 @@ function PaneView({
                   aria-label={`Pop out ${ctx.labelOf(tab)}`}
                   title="Pop out into its own window"
                   onClick={() => ctx.onPopOutTab?.(tab)}
-                  class="h-9 w-7 text-toolbox-muted hover:text-toolbox-text"
+                  class="h-9 w-7 text-toolbox-muted hover:text-toolbox-text pointer-coarse:w-10 pointer-coarse:text-lg"
                 >
                   ⧉
                 </button>
@@ -387,7 +387,7 @@ function PaneView({
                   type="button"
                   aria-label={`Close ${ctx.labelOf(tab)}`}
                   onClick={() => ctx.onCloseTab?.(tab)}
-                  class="h-9 w-7 text-toolbox-muted hover:text-toolbox-text"
+                  class="h-9 w-7 text-toolbox-muted hover:text-toolbox-text pointer-coarse:w-10 pointer-coarse:text-lg"
                 >
                   ×
                 </button>
