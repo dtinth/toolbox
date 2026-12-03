@@ -5,6 +5,7 @@ import {
   encryptBytes,
   encryptedName,
   generateIdentity,
+  looksLikeText,
 } from "./age-crypto.ts";
 import {
   clearIdentity,
@@ -218,7 +219,10 @@ export default function init(api: Api) {
         p.report({ message: "Decrypting…" });
         const data = new Uint8Array(await f.arrayBuffer());
         const out = await decryptBytes(identities, data);
-        result = new File([out as BlobPart], decryptedName(f.name));
+        // Plain text gets a type, so the output menu can copy it. Other bytes stay untyped.
+        result = new File([out as BlobPart], decryptedName(f.name), {
+          type: out.length > 0 && looksLikeText(out) ? "text/plain" : "",
+        });
         draw();
       });
     } catch (error) {
