@@ -27,7 +27,7 @@ was an _ambient_ dependency, not a capability the tool asks for.
 
 ## The decision
 
-- **`api.tw\`…\`` is a contract primitive** (declared in `api.d.ts`, like
+- **`api.tw\`…\``is a contract primitive** (declared in`api.d.ts`, like
   `api.preact`). It returns a class string and registers the needed CSS at
   runtime, so styling is a capability the runtime _provides_ rather than ambient
   classes the tool _hopes exist_.

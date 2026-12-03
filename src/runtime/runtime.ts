@@ -281,7 +281,7 @@ function collectInstance(instance: ToolInstance): WindowNode[] {
   }
   // Forward onRender's runtime value (declared `void`, widened to `unknown`)
   // so collect can still reject an accidentally-async declarator.
-  const render = instance.onRender as () => unknown;
+  const render: () => unknown = instance.onRender;
   const windows = collect(() => render(), { pick: instance.api.dialog.pick });
   return windows.map((w) => {
     const originalId = w.id;

@@ -211,7 +211,7 @@ export const ui: Ui = {
   row(body) {
     const state = need();
     const node: Node = { kind: "row", children: [] };
-    state.stack.push(node as Frame);
+    state.stack.push(node);
     body();
     state.stack.pop();
     top(state).children.push(node);
