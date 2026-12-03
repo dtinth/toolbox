@@ -14,20 +14,38 @@ function formatBytes(n: number): string {
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function reasonOf(error: unknown): string {
+  return error instanceof Error && error.message !== "" ? error.message : String(error);
+}
+
+// The window of the menu's own document. A popped-out menu lives in the popup,
+// and the clipboard of another window may refuse it.
+function windowOf(doc: Document): Window & typeof globalThis {
+  return doc.defaultView ?? (globalThis as unknown as Window & typeof globalThis);
+}
+
+type Notify = Extract<Node, { kind: "file" }>["notify"];
+
 // Read the clipboard via the async Clipboard API (the `…` menu path, for touch
-// and no-keyboard use). Silently ignores denial / lack of support.
-async function pasteFromClipboard(node: Extract<Node, { kind: "file" }>): Promise<void> {
+// and no-keyboard use). Says why when it cannot.
+async function pasteFromClipboard(
+  node: Extract<Node, { kind: "file" }>,
+  doc: Document,
+): Promise<void> {
   try {
-    const clip = navigator.clipboard;
+    const clip = windowOf(doc).navigator.clipboard;
     if (typeof clip?.read !== "function") {
+      node.notify?.("Could not paste: this browser cannot read the clipboard.", "error");
       return;
     }
     const files = await filesFromClipboardItems(await clip.read());
     if (files.length > 0) {
       node.resolve(files);
+    } else {
+      node.notify?.("Could not paste: the clipboard has no file or text.", "error");
     }
-  } catch {
-    // permission denied or unsupported — no-op
+  } catch (error) {
+    node.notify?.(`Could not paste: ${reasonOf(error)}`, "error");
   }
 }
 
@@ -71,15 +89,30 @@ function openInNewTab(file: File): void {
 function canCopyToClipboard(file: File): boolean {
   return file.type.startsWith("text/") || file.type === "image/png";
 }
-async function copyFileToClipboard(file: File): Promise<void> {
+async function textBlob(file: File): Promise<Blob> {
+  return new Blob([await file.text()], { type: "text/plain" });
+}
+
+// Start the write before any `await`: Safari only accepts it while the click's
+// user activation is fresh. The text is handed over as a promise for the same
+// reason, so reading the file does not delay the write call.
+async function copyFileToClipboard(file: File, doc: Document, notify: Notify): Promise<void> {
   try {
+    const view = windowOf(doc);
+    const clip = view.navigator.clipboard;
     if (file.type.startsWith("text/")) {
-      await navigator.clipboard.writeText(await file.text());
+      if (typeof view.ClipboardItem === "function") {
+        const text = textBlob(file);
+        await clip.write([new view.ClipboardItem({ "text/plain": text })]);
+      } else {
+        await clip.writeText(await file.text());
+      }
     } else if (file.type === "image/png") {
-      await navigator.clipboard.write([new ClipboardItem({ "image/png": file })]);
+      await clip.write([new view.ClipboardItem({ "image/png": file })]);
     }
-  } catch {
-    // permission denied / unsupported — no-op
+    notify?.("Copied to clipboard", "info");
+  } catch (error) {
+    notify?.(`Could not copy: ${reasonOf(error)}`, "error");
   }
 }
 
@@ -205,7 +238,7 @@ function FileMenu({ node }: { node: Extract<Node, { kind: "file" }> }): VNode {
         ),
         item(
           "Paste from clipboard",
-          run(() => void pasteFromClipboard(nodeRef.current)),
+          run(() => void pasteFromClipboard(nodeRef.current, doc)),
         ),
       );
     }
@@ -214,7 +247,10 @@ function FileMenu({ node }: { node: Extract<Node, { kind: "file" }> }): VNode {
       exportItems.push(item("Open in new tab", run(withFile(openInNewTab))));
       if (canCopyToClipboard(nodeRef.current.file)) {
         exportItems.push(
-          item("Copy to clipboard", run(withFile((f) => void copyFileToClipboard(f)))),
+          item(
+            "Copy to clipboard",
+            run(withFile((f) => void copyFileToClipboard(f, doc, nodeRef.current.notify))),
+          ),
         );
       }
       exportItems.push(item("Download", run(withFile(downloadFile))));

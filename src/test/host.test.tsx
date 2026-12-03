@@ -47,6 +47,31 @@ function fakeStorage(): WorkspaceStorage {
   };
 }
 
+// A text file in a read-only box, and a stand-in for the browser clipboard.
+const note: ToolInit = (api) => {
+  const file = new File(["hello"], "note.txt", { type: "text/plain" });
+  api.onRender = () => {
+    api.ui.file(file, { readOnly: true });
+  };
+};
+const stubClipboard = (write: () => Promise<void>) => {
+  Object.defineProperty(globalThis.navigator, "clipboard", {
+    configurable: true,
+    value: { write, writeText: write },
+  });
+  Object.defineProperty(globalThis, "ClipboardItem", {
+    configurable: true,
+    value: vi.fn<() => void>(),
+  });
+};
+const copy = async (m: Mounted) => {
+  await m.click(m.getByRole("button", "File options"));
+  const item = [...document.querySelectorAll<HTMLElement>("button")].find(
+    (b) => b.textContent === "Copy to clipboard",
+  )!;
+  await m.click(item);
+};
+
 describe("Host in a DOM", () => {
   let mounted: Mounted | null = null;
   let errors: ReturnType<typeof vi.spyOn>;
@@ -232,6 +257,25 @@ describe("Host in a DOM", () => {
 
       expect(mounted.getByText("clicks: 0")).toBeTruthy();
       expect(mounted.queryByText("This tool hit an error.")).toBeNull();
+    });
+  });
+
+  describe("file menu clipboard", () => {
+    it("shows a success toast when the copy works", async () => {
+      stubClipboard(() => Promise.resolve());
+      mounted = mount({ tools: { note } });
+      await mounted.launch("note");
+      await copy(mounted);
+      expect(mounted.getByText("Copied to clipboard")).toBeTruthy();
+    });
+
+    it("shows the reason in a failure toast when the clipboard refuses", async () => {
+      stubClipboard(() => Promise.reject(new Error("Document is not focused.")));
+      mounted = mount({ tools: { note } });
+      await mounted.launch("note");
+      await copy(mounted);
+      expect(mounted.getByText("Could not copy: Document is not focused.")).toBeTruthy();
+      expect(mounted.queryByText("Copied to clipboard")).toBeNull();
     });
   });
 });
