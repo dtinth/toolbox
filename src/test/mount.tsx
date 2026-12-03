@@ -106,13 +106,27 @@ const nextFrame = () =>
     });
   });
 
+const MAX_SETTLE_ROUNDS = 12;
+
 export async function settle(): Promise<void> {
-  // Preact batches state updates on a microtask or a timer; the animation loop
-  // uses a frame. Two rounds covers an update that causes another.
-  await nextTimer();
-  await nextFrame();
-  await nextTimer();
-  await nextFrame();
+  // Preact batches state updates on a microtask or a timer, runs effects after
+  // the next frame, and the animation loop uses a frame. An effect can cause
+  // another update (a Host that hides the launcher once a tool runs), so one
+  // fixed count of rounds is a race on a busy machine (#58). Wait until a round
+  // changes nothing on the page. Always at least two rounds.
+  let before = document.body.innerHTML;
+  for (let round = 0; round < MAX_SETTLE_ROUNDS; round++) {
+    // Rounds are in order on purpose: each one waits for the page to react.
+    // eslint-disable-next-line no-await-in-loop
+    await nextTimer();
+    // eslint-disable-next-line no-await-in-loop
+    await nextFrame();
+    const after = document.body.innerHTML;
+    if (round >= 1 && after === before) {
+      return;
+    }
+    before = after;
+  }
 }
 
 function DesktopHarness({
