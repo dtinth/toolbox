@@ -1,7 +1,7 @@
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { type WindowNode } from "../collector.ts";
 import { type Slot } from "../runtime.ts";
-import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH } from "../window-manager.ts";
+import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, settledPosition } from "../window-manager.ts";
 import { type RenderContext, type WindowChrome } from "./window.tsx";
 
 // What a window falls back to before the window manager has seated it. Never
@@ -14,7 +14,64 @@ export const UNPLACED: Slot = {
   poppedOut: false,
   width: null,
   height: null,
+  anchor: null,
 };
+
+// Automatic placement. A new window has a Slot `anchor`: the point it is centred
+// on. Its content size is not known until it is drawn, and it changes while the
+// tool loads, so the window is measured and moved back onto the anchor. This runs
+// in a layout effect, before paint, so the window never shows at the wrong place.
+// It ends at the first frame of the loaded tool: a window that grows later (a
+// file dropped into it) must not move under the person's finger. A drag or a
+// resize ends it earlier (the window manager clears the anchor).
+export function useAutoPlacement(
+  w: WindowNode,
+  ctx: RenderContext,
+  containerRef: { current: HTMLDivElement | null },
+): void {
+  const ctxRef = useRef(ctx);
+  ctxRef.current = ctx;
+  const settle = (final: boolean): void => {
+    const { slots, onSettleWindow, dock, popout } = ctxRef.current;
+    const slot = slots.get(w.id);
+    const el = containerRef.current;
+    if (slot === undefined || slot.anchor === null || el === null || onSettleWindow === undefined) {
+      return;
+    }
+    if ((dock?.placeOf(w.id) ?? null) !== null || (popout?.targetOf(w.id) ?? null) !== null) {
+      return;
+    }
+    const { width, height } = el.getBoundingClientRect();
+    const { x, y } = settledPosition(
+      slot.anchor,
+      { width, height },
+      { width: globalThis.innerWidth, height: globalThis.innerHeight },
+    );
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    onSettleWindow(w.id, x, y, final && w.loading !== true);
+  };
+  // Every render: the loaded tool's first frame ends automatic placement.
+  const settleRef = useRef(settle);
+  settleRef.current = settle;
+  useLayoutEffect(() => {
+    settle(true);
+  });
+  // Between renders: content that sizes itself later (a font, an image).
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (el === null || typeof ResizeObserver === "undefined") {
+      return undefined;
+    }
+    const observer = new ResizeObserver(() => {
+      settleRef.current(false);
+    });
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+    };
+  }, [containerRef]);
+}
 
 // Title-bar drag. During the drag the window is moved with a compositor-only
 // `transform` (no per-frame layout / collector re-run, and re-renders never

@@ -121,6 +121,8 @@ export interface Runtime {
   focusWindow: (id: string) => void;
   moveWindow: (id: string, x: number, y: number) => void;
   resizeWindow: (id: string, width: number, height: number) => void;
+  /** Re-seat a window whose position is still automatic. See WindowManager.settle. */
+  settleWindow: (id: string, x: number, y: number, done: boolean) => void;
   activeWindowId: string | null;
   /**
    * Turn docking on. Off by default, so a host that draws no Layout — the
@@ -274,6 +276,7 @@ function collectInstance(instance: ToolInstance, deps: CollectDeps): WindowNode[
         title: instance.info.name,
         children: [{ kind: "spinner" }],
         menus: [],
+        loading: true,
         onClose: () => {
           instance.api.dispose();
         },
@@ -667,6 +670,7 @@ function build(): TestRuntime {
       resizeWindow,
       dockingEnabled ? docking.context : undefined,
       popout.context,
+      settleWindow,
     );
   }
 
@@ -744,6 +748,12 @@ function build(): TestRuntime {
 
   function moveWindow(id: string, x: number, y: number) {
     wm.move(id, x, y);
+  }
+
+  // Like moveWindow, this changes no rendered state: the renderer has already
+  // written the position onto the element.
+  function settleWindow(id: string, x: number, y: number, done: boolean) {
+    wm.settle(id, x, y, done);
   }
 
   // Unlike moveWindow this does need a redraw. The handle sets width/height on
@@ -837,6 +847,7 @@ function build(): TestRuntime {
     focusWindow,
     moveWindow,
     resizeWindow,
+    settleWindow,
     get activeWindowId() {
       return wm.activeId();
     },

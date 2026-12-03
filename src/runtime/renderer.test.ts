@@ -39,6 +39,7 @@ const slotAt = (over: Partial<Slot> = {}): Slot => ({
   poppedOut: false,
   width: null,
   height: null,
+  anchor: null,
   ...over,
 });
 

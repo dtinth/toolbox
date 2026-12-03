@@ -466,3 +466,48 @@ describe("Host in a DOM", () => {
     });
   });
 });
+
+const stubSize = (width: number, height: number) =>
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+    width,
+    height,
+    x: 0,
+    y: 0,
+    top: 0,
+    left: 0,
+    right: width,
+    bottom: height,
+    toJSON: () => ({}),
+  });
+
+describe("Window placement in a DOM", () => {
+  let mounted: Mounted | null = null;
+  afterEach(() => {
+    mounted?.unmount();
+    mounted = null;
+    vi.restoreAllMocks();
+  });
+
+  it("centres a new window on its measured size, and does not move it again", async () => {
+    stubSize(400, 300);
+    mounted = mount({ tools: { clicker } });
+    await mounted.launch("clicker");
+    const slot = [...mounted.runtime.slots.values()][0];
+    expect(slot.x).toBe(innerWidth / 2 - 200);
+    expect(slot.y).toBe(innerHeight / 2 - 150);
+    expect(slot.anchor).toBeNull();
+    stubSize(600, 500);
+    await mounted.click(mounted.getByRole("button", "Add"));
+    expect([slot.x, slot.y]).toStrictEqual([innerWidth / 2 - 200, innerHeight / 2 - 150]);
+  });
+
+  it("keeps a window the person moved", async () => {
+    stubSize(400, 300);
+    mounted = mount({ tools: { clicker } });
+    await mounted.launch("clicker");
+    const id = [...mounted.runtime.slots.keys()][0];
+    mounted.runtime.moveWindow(id, 7, 8);
+    await mounted.click(mounted.getByRole("button", "Add"));
+    expect(mounted.runtime.slots.get(id)).toMatchObject({ x: 7, y: 8 });
+  });
+});

@@ -7,7 +7,7 @@ import { type DockTarget, type Rect } from "../docking.ts";
 import { type PopoutContext } from "../popout.ts";
 import { WindowMenuBar } from "./menu-bar.tsx";
 import { mapChildren, renderNode } from "./nodes.tsx";
-import { UNPLACED, useWindowDrag, useWindowResize } from "./window-gestures.tsx";
+import { UNPLACED, useAutoPlacement, useWindowDrag, useWindowResize } from "./window-gestures.tsx";
 
 /**
  * Bundles the window-chrome concerns that window rendering needs.
@@ -23,6 +23,8 @@ export interface RenderContext {
   dock?: DockContext;
   /** Pop-out, when the host offers it. Absent, no window has a pop-out button. */
   popout?: PopoutContext;
+  /** Re-seat a window with an automatic position. Absent, no window is re-centred. */
+  onSettleWindow?: (id: string, x: number, y: number, done: boolean) => void;
 }
 
 /** Where a docked Window is drawn. */
@@ -174,6 +176,7 @@ export function Window({ w, ctx }: { w: WindowNode; ctx: RenderContext }): VNode
   );
   const drag = useWindowDrag(w, ctx);
   const onResizePointerDown = useWindowResize(w, ctx, drag.containerRef);
+  useAutoPlacement(w, ctx, drag.containerRef);
   return windowToPreact(w, ctx, { ...drag, onResizePointerDown });
 }
 
