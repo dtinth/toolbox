@@ -55,6 +55,9 @@ export interface DockContext {
 export const DOCKED_Z = 1;
 export const LAYOUT_CHROME_Z = 2;
 const FLOATING_Z = 3;
+// A floating window never is bigger than the screen minus WINDOW_MARGIN (8px)
+// on each side. `dvh` follows the mobile browser bars.
+const FLOATING_CAP = "max-w-[calc(100dvw-16px)] max-h-[calc(100dvh-16px)]";
 
 function childToPreact(child: ChildNode, ctx: RenderContext): VNode {
   if (child.kind === "window") {
@@ -233,7 +236,9 @@ export function windowToPreact(w: WindowNode, ctx: RenderContext, chrome: Window
   // otherwise the window sizes to its content above a sensible minimum.
   // A border and a shadow lift a floating window off whatever is docked below it,
   // which shares its background colour.
-  const containerClass = `fixed ${width === undefined ? "min-w-72" : ""} flex flex-col rounded-lg overflow-hidden border border-toolbox-border shadow-xl ${isActive ? "ring-1 ring-focused" : ""}`;
+  // The cap is a rendering rule only: the stored width and height stay as they
+  // are, so the window grows back on a wide screen. It must match WINDOW_MARGIN.
+  const containerClass = `fixed ${FLOATING_CAP} ${width === undefined ? "min-w-72" : ""} flex flex-col rounded-lg overflow-hidden border border-toolbox-border shadow-xl ${isActive ? "ring-1 ring-focused" : ""}`;
 
   const titleBar = h("div", {
     class:
@@ -245,7 +250,8 @@ export function windowToPreact(w: WindowNode, ctx: RenderContext, chrome: Window
   const menuBar = w.menus.length > 0 ? (h(WindowMenuBar, { menus: w.menus }) as VNode) : null;
 
   const body = h("div", {
-    class: "flex-1 bg-toolbox-surface p-3 flex flex-col gap-1 min-h-0",
+    class:
+      "flex-1 bg-toolbox-surface p-3 flex flex-col gap-1 min-h-0 overflow-x-hidden overflow-y-auto",
     children: windowBody(w, ctx, menuBar),
   });
 

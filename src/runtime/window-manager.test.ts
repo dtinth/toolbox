@@ -7,6 +7,7 @@ import {
   scopeId,
   settledPosition,
   TITLE_BAR_HEIGHT,
+  WINDOW_MARGIN,
 } from "./window-manager.ts";
 
 describe("window-manager", () => {
@@ -557,11 +558,31 @@ describe("automatic placement", () => {
   it("keeps the title bar on screen for a window bigger than the viewport", () => {
     const anchor = { x: 400, y: 300 };
     const huge = settledPosition(anchor, { width: 2000, height: 2000 }, viewport);
-    expect(huge).toStrictEqual({ x: 0, y: 0 });
+    expect(huge).toStrictEqual({ x: WINDOW_MARGIN, y: 0 });
     const phone = { width: 390, height: 700 };
     const edge = settledPosition({ x: 380, y: 690 }, { width: 100, height: 20 }, phone);
-    expect(edge.x).toBeLessThanOrEqual(phone.width - MIN_WINDOW_WIDTH);
     expect(edge.y).toBeLessThanOrEqual(phone.height - TITLE_BAR_HEIGHT);
+  });
+
+  it("puts a window that fits fully on screen, with a margin", () => {
+    const phone = { width: 390, height: 700 };
+    const right = settledPosition({ x: 380, y: 300 }, { width: 200, height: 100 }, phone);
+    expect(right.x + 200).toBe(phone.width - WINDOW_MARGIN);
+    const left = settledPosition({ x: 5, y: 300 }, { width: 200, height: 100 }, phone);
+    expect(left.x).toBe(WINDOW_MARGIN);
+    const wide = settledPosition({ x: 195, y: 300 }, { width: 374, height: 100 }, phone);
+    expect(wide.x).toBe(WINDOW_MARGIN);
+  });
+
+  it("starts a window that does not fit at the margin", () => {
+    const phone = { width: 360, height: 740 };
+    const pos = settledPosition({ x: 180, y: 300 }, { width: 420, height: 100 }, phone);
+    expect(pos.x).toBe(WINDOW_MARGIN);
+  });
+
+  it("leaves a window that is well inside the viewport where it is centred", () => {
+    const pos = settledPosition({ x: 400, y: 300 }, { width: 420, height: 200 }, viewport);
+    expect(pos).toStrictEqual({ x: 190, y: 200 });
   });
 
   it("settles a new Slot, and ends when done", () => {
