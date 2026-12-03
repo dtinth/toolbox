@@ -367,6 +367,26 @@ describe("Host in a DOM", () => {
       expect(selected()).toBe("Open in new tab");
     });
 
+    it("keeps the search input unfocused on a touch screen, and keys still work", async () => {
+      const real = globalThis.matchMedia;
+      globalThis.matchMedia = ((q: string) => ({ matches: q.includes("coarse") })) as never;
+      try {
+        mounted = mount({ tools: { note } });
+        await mounted.launch("note");
+        await mounted.click(box());
+        const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+        expect(document.activeElement).toBe(dialog);
+        key(dialog, "ArrowDown");
+        await mounted.settle();
+        expect(selected()).toBe("Copy to clipboard");
+        key(dialog, "Escape");
+        await mounted.settle();
+        expect(document.querySelector('[role="dialog"]')).toBeNull();
+      } finally {
+        globalThis.matchMedia = real;
+      }
+    });
+
     it("closes on Escape and gives focus back to the box", async () => {
       mounted = mount({ tools: { note } });
       await mounted.launch("note");
