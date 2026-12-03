@@ -54,7 +54,7 @@ A custom widget runs _outside_ the declarator, so the boundary between
    (`"onRender must be synchronous"`). The collector relies on the synchronous
    call stack to know the current **Window**; an `await` would break it.
 2. **`ui.*` outside the collection window throws** (`"ui.* called outside
-onRender"`). `api.ui` is a single stable object whose methods dispatch on a
+   onRender"`). `api.ui` is a single stable object whose methods dispatch on a
    "currently collecting" context — so an `await`-ing declarator, a `setTimeout`,
    or a custom widget's Preact render cannot silently emit nodes. `api.preact.*`
    and `requestUpdate()` are _not_ gated; signals and redraw requests are valid

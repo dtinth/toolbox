@@ -91,7 +91,7 @@ iPad/WebKit registration gate). The fix mirrors the known-working PRF demos:
   the assertion always targets the exact PRF-enabled passkey — no picker, no
   wrong-credential failure. Unlock is a direct user-verification on that one key.
 - **Derive + wrap ourselves.** We `get()` with `extensions.prf.eval.first = <fixed
-salt>`, HKDF the 32-byte PRF output to an AES-GCM key, and store `base64(iv‖ct)`.
+  salt>`, HKDF the 32-byte PRF output to an AES-GCM key, and store `base64(iv‖ct)`.
   `wrappedSecret` was already authenticator-bound (non-portable) under typage, so
   doing the symmetric wrap directly loses no portability and drops the dependency
   on typage's webauthn code path. The portable `AGE-SECRET-KEY-1…` is unchanged;
