@@ -7,7 +7,12 @@ import {
   friendlyError,
   receivedFileInfo,
 } from "./tailcat-core.ts";
-import { loadTailcat, type TailcatConn, type TailcatListener } from "./tailcat-wasm.ts";
+import {
+  loadTailcat,
+  unloadTailcat,
+  type TailcatConn,
+  type TailcatListener,
+} from "./tailcat-wasm.ts";
 
 type Mode = "send" | "receive";
 type ReceivePhase = "idle" | "starting" | "waiting" | "receiving" | "done" | "failed";
@@ -98,7 +103,8 @@ export default function init(api: Api) {
     } catch (error) {
       sendStatus = `Failed: ${friendlyError(error)}`;
     } finally {
-      (conn as TailcatConn | null)?.close();
+      await (conn as TailcatConn | null)?.close();
+      unloadTailcat();
       sending = false;
       update();
     }
@@ -106,11 +112,15 @@ export default function init(api: Api) {
 
   // ---- Receive ----
 
-  const stopListening = () => {
-    activeConn?.close();
+  /** Close what is open, then remove the sandbox. */
+  const stopListening = async () => {
+    const conn = activeConn;
+    const l = listener;
     activeConn = null;
-    listener?.close();
     listener = null;
+    await conn?.close();
+    await l?.close();
+    unloadTailcat();
   };
 
   const readAll = async (conn: TailcatConn) => {
@@ -127,21 +137,22 @@ export default function init(api: Api) {
       result = new File([bytes], info.name, { type: info.type });
       phase = "done";
     } catch (error) {
-      receiveError = friendlyError(error);
-      phase = "failed";
+      // Stop sets the phase to idle first. Then this error is expected.
+      if (phase === "receiving") {
+        receiveError = friendlyError(error);
+        phase = "failed";
+      }
     } finally {
-      conn.close();
-      activeConn = null;
-      // One transfer per start. Stop waiting for more.
-      listener?.close();
-      listener = null;
+      // One transfer per start. Close our side (this confirms to the sender),
+      // stop waiting for more, and remove the sandbox.
+      await stopListening();
       update();
     }
   };
 
   const onConnection = (conn: TailcatConn) => {
     if (activeConn !== null || phase !== "waiting") {
-      conn.close();
+      void conn.close();
       return;
     }
     activeConn = conn;
@@ -152,7 +163,7 @@ export default function init(api: Api) {
   };
 
   const startReceiving = async () => {
-    stopListening();
+    await stopListening();
     phase = "starting";
     result = null;
     receiveError = "";
@@ -170,14 +181,15 @@ export default function init(api: Api) {
     } catch (error) {
       receiveError = friendlyError(error);
       phase = "failed";
+      unloadTailcat();
     }
     update();
   };
 
-  const cancelReceiving = () => {
-    stopListening();
+  const cancelReceiving = async () => {
     phase = "idle";
     address = "";
+    await stopListening();
     update();
   };
 
@@ -246,12 +258,20 @@ export default function init(api: Api) {
         ui.label("Waiting for the sender. Give them this address:");
         ui.copyableText(address);
         ui.label("To send from a terminal: tailcat <address> < file");
-        ui.button("Stop", { onClick: cancelReceiving });
+        ui.button("Stop", {
+          onClick: () => {
+            void cancelReceiving();
+          },
+        });
         break;
       }
       case "receiving": {
         ui.label(`Receiving… ${formatBytes(receivedBytes)}`);
-        ui.button("Stop", { onClick: cancelReceiving });
+        ui.button("Stop", {
+          onClick: () => {
+            void cancelReceiving();
+          },
+        });
         break;
       }
       case "done": {

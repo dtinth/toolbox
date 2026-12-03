@@ -1,33 +1,37 @@
-// Loads the experimental Tailcat browser build (Go compiled to WASM) from
-// its public home, and wraps its two global functions.
+// Runs the experimental Tailcat browser build (Go compiled to WASM) in a
+// sandboxed iframe and talks to it with postMessage.
 //
-// Nothing is vendored. The files are fetched when the user starts a transfer.
-// The JS API is documented in web/main_js.go in the Tailcat repo.
+// The code comes from its public home and is not pinned, so it must not run
+// in the toolbox's own origin, where the other tools keep their data. The
+// iframe has `sandbox="allow-scripts"` and no `allow-same-origin`. It gets an
+// opaque origin: no access to our storage, cookies or DOM. Nothing is
+// vendored. The files are fetched when the user starts a transfer.
 import { TAILCAT_DERP_MAP_URL, TAILCAT_WEB_BASE } from "./tailcat-core.ts";
+import { frameHtml } from "./tailcat-frame.ts";
+import {
+  PendingRequests,
+  parseDialValue,
+  parseListenValue,
+  parseReadValue,
+  parseSandboxEvent,
+} from "./tailcat-messages.ts";
 
-/** A tunneled TCP stream, as returned by the WASM build. */
+/** A tunneled TCP stream. */
 export interface TailcatConn {
-  port: number;
   /** Resolves to null at end of stream. Do not call twice at once. */
   read: () => Promise<Uint8Array | null>;
   write: (data: Uint8Array) => Promise<void>;
   /** Half-close: tell the peer that no more data will come. */
   closeWrite: () => Promise<void>;
-  close: () => void;
+  /** Resolves when the other side has been told. Never rejects. */
+  close: () => Promise<void>;
 }
 
 export interface TailcatListener {
   /** The "tc…" address to give to the sender. */
   addr: string;
-  close: () => void;
-}
-
-interface TailcatGlobals {
-  tailcatListen: (opts: {
-    derpMapURL: string;
-    onConnection: (conn: TailcatConn) => void;
-  }) => Promise<{ addr: string; privateKeyJSON: string; close: () => void }>;
-  tailcatDial: (opts: { addr: string; derpMapURL: string; port?: number }) => Promise<TailcatConn>;
+  /** Resolves when the listener is closed. Never rejects. */
+  close: () => Promise<void>;
 }
 
 export interface TailcatApi {
@@ -38,99 +42,154 @@ export interface TailcatApi {
 /** Called with a fraction from 0 to 1, and a short status text. */
 export type LoadReport = (fraction: number, message: string) => void;
 
-interface GoRuntime {
-  importObject: WebAssembly.Imports;
-  run: (instance: WebAssembly.Instance) => Promise<void>;
+interface Session {
+  iframe: HTMLIFrameElement;
+  api: Promise<TailcatApi>;
+  stop: () => void;
 }
 
-type TailcatScope = Partial<TailcatGlobals> & {
-  Go?: new () => GoRuntime;
-  onTailcatReady?: () => void;
-};
+let session: Session | null = null;
 
-let loading: Promise<TailcatApi> | null = null;
+function startSession(report: LoadReport): Session {
+  const iframe = document.createElement("iframe");
+  // No allow-same-origin: the frame gets an opaque origin.
+  iframe.setAttribute("sandbox", "allow-scripts");
+  iframe.setAttribute("aria-hidden", "true");
+  iframe.tabIndex = -1;
+  iframe.style.cssText = "display:none";
+  iframe.srcdoc = frameHtml(TAILCAT_WEB_BASE, TAILCAT_DERP_MAP_URL);
 
-function loadScript(src: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const el = document.createElement("script");
-    el.src = src;
-    el.addEventListener("load", () => {
-      resolve();
+  const pending = new PendingRequests();
+  const incoming = new Map<number, (conn: TailcatConn) => void>();
+  let currentReport: LoadReport | null = report;
+
+  const loaded = new Promise<Window>((resolve, reject) => {
+    iframe.addEventListener("load", () => {
+      if (iframe.contentWindow === null) {
+        reject(new Error("Could not start the Tailcat sandbox"));
+      } else {
+        resolve(iframe.contentWindow);
+      }
     });
-    el.addEventListener("error", () => {
-      reject(new Error(`Could not load ${src}`));
-    });
-    document.head.append(el);
   });
-}
 
-async function fetchWasm(report: LoadReport): Promise<Response> {
-  const res = await fetch(`${TAILCAT_WEB_BASE}main.wasm.gz`);
-  if (!res.ok || !res.body) {
-    throw new Error(`Could not load the Tailcat WASM (HTTP ${res.status})`);
-  }
-  const size = Number(res.headers.get("Content-Length")) || 0;
-  let loaded = 0;
-  const counted = res.body.pipeThrough(
-    new TransformStream<Uint8Array, Uint8Array>({
-      transform(chunk, controller) {
-        loaded += chunk.byteLength;
-        report(
-          size > 0 ? loaded / size : 0,
-          `Loading Tailcat… ${(loaded / (1 << 20)).toFixed(1)} MB`,
-        );
-        controller.enqueue(chunk);
-      },
-    }),
-  );
-  const wasm = counted.pipeThrough(
-    new DecompressionStream("gzip") as ReadableWritablePair<Uint8Array, Uint8Array>,
-  );
-  return new Response(wasm, { headers: { "Content-Type": "application/wasm" } });
-}
-
-async function load(report: LoadReport): Promise<TailcatApi> {
-  report(0, "Loading Tailcat…");
-  await loadScript(`${TAILCAT_WEB_BASE}wasm_exec.js`);
-  const g = globalThis as unknown as TailcatScope;
-  if (typeof g.Go !== "function") {
-    throw new TypeError("The Tailcat loader did not define Go");
-  }
-  const go = new g.Go();
-  const ready = new Promise<void>((resolve) => {
-    g.onTailcatReady = resolve;
-  });
-  const { instance } = await WebAssembly.instantiateStreaming(
-    await fetchWasm(report),
-    go.importObject,
-  );
-  // run() resolves only when the Go program exits, so do not await it.
-  void go.run(instance);
-  await ready;
-  const { tailcatListen, tailcatDial } = g;
-  if (typeof tailcatListen !== "function" || typeof tailcatDial !== "function") {
-    throw new TypeError(
-      "The Tailcat build does not have the expected functions. The experimental API may have changed.",
-    );
-  }
-  return {
-    async listen(onConnection) {
-      const l = await tailcatListen({ derpMapURL: TAILCAT_DERP_MAP_URL, onConnection });
-      return { addr: l.addr, close: l.close };
-    },
-    dial: (addr) => tailcatDial({ addr, derpMapURL: TAILCAT_DERP_MAP_URL }),
+  const request = async (
+    op: string,
+    args: Record<string, unknown> = {},
+    transfer: Transferable[] = [],
+  ): Promise<unknown> => {
+    const target = await loaded;
+    const { id, promise } = pending.create();
+    // The target origin must be "*": an opaque origin cannot be named.
+    target.postMessage({ t: "req", id, op, ...args }, "*", transfer);
+    return promise;
   };
+
+  const makeConn = (connId: number): TailcatConn => ({
+    async read() {
+      const value = parseReadValue(await request("read", { connId }));
+      if (value === null) {
+        throw new Error("Bad reply from the Tailcat sandbox");
+      }
+      return value.data === null ? null : new Uint8Array(value.data);
+    },
+    async write(data) {
+      // Transfer the buffer when we own all of it. Otherwise copy.
+      const buffer =
+        data.byteOffset === 0 && data.byteLength === data.buffer.byteLength
+          ? (data.buffer as ArrayBuffer)
+          : new Uint8Array(data).buffer;
+      await request("write", { connId, data: buffer }, [buffer]);
+    },
+    async closeWrite() {
+      await request("closeWrite", { connId });
+    },
+    async close() {
+      await request("close", { connId }).catch(() => undefined);
+    },
+  });
+
+  const onMessage = (event: MessageEvent) => {
+    // Only the iframe we made. Everything it sends is checked.
+    if (event.source === null || event.source !== iframe.contentWindow) {
+      return;
+    }
+    const msg = parseSandboxEvent(event.data);
+    if (msg === null) {
+      return;
+    }
+    if (msg.t === "res") {
+      pending.settle(msg);
+    } else if (msg.t === "progress") {
+      currentReport?.(msg.fraction, msg.message);
+    } else {
+      const handler = incoming.get(msg.listenerId);
+      if (handler === undefined) {
+        // Nobody wants it. Close it on the other side.
+        void makeConn(msg.connId).close();
+      } else {
+        handler(makeConn(msg.connId));
+      }
+    }
+  };
+  window.addEventListener("message", onMessage);
+  document.body.append(iframe);
+
+  const stop = () => {
+    window.removeEventListener("message", onMessage);
+    pending.rejectAll(new Error("Tailcat was stopped"));
+    iframe.remove();
+  };
+
+  const api = (async (): Promise<TailcatApi> => {
+    await request("init");
+    currentReport = null;
+    return {
+      async listen(onConnection) {
+        const value = parseListenValue(await request("listen"));
+        if (value === null) {
+          throw new Error("Bad reply from the Tailcat sandbox");
+        }
+        incoming.set(value.listenerId, onConnection);
+        return {
+          addr: value.addr,
+          async close() {
+            incoming.delete(value.listenerId);
+            await request("listenClose", { listenerId: value.listenerId }).catch(() => undefined);
+          },
+        };
+      },
+      async dial(addr) {
+        const value = parseDialValue(await request("dial", { addr }));
+        if (value === null) {
+          throw new Error("Bad reply from the Tailcat sandbox");
+        }
+        return makeConn(value.connId);
+      },
+    };
+  })();
+  return { iframe, api, stop };
 }
 
-/** Load Tailcat once. Later calls share the result. A failed load can be retried. */
-export function loadTailcat(report: LoadReport): Promise<TailcatApi> {
-  loading ??= (async () => {
-    try {
-      return await load(report);
-    } catch (error) {
-      loading = null;
-      throw error;
+/**
+ * Start Tailcat, or reuse the running one. A failed start can be retried.
+ * Call `unloadTailcat` when the transfer is over.
+ */
+export async function loadTailcat(report: LoadReport): Promise<TailcatApi> {
+  session ??= startSession(report);
+  const current = session;
+  try {
+    return await current.api;
+  } catch (error) {
+    if (session === current) {
+      unloadTailcat();
     }
-  })();
-  return loading;
+    throw error;
+  }
+}
+
+/** Remove the iframe and end every connection. The next load starts fresh. */
+export function unloadTailcat(): void {
+  session?.stop();
+  session = null;
 }
