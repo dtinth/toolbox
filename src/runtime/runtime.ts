@@ -95,6 +95,11 @@ export interface Runtime {
     loader?: (api: Api) => void;
   }) => ToolInstanceInfo;
   initializeTool: (instanceId: string, loader: (api: Api) => void) => void;
+  /**
+   * The tool's module could not be loaded (a network error, say), so it never
+   * had an `init` to run. Closes the tool and says so in an error toast naming it.
+   */
+  moduleFailed: (instanceId: string, error: unknown) => void;
   isLoading: (instanceId: string) => boolean;
   closeTool: (instanceId: string) => void;
   toolInstances: () => readonly ToolInstanceInfo[];
@@ -214,6 +219,10 @@ interface ToolInstance {
   // Message of this instance's previous failed frame, so a tool that throws on
   // every tick is logged once, not sixty times a second. Cleared on success.
   lastFailure: string | null;
+  // An error that happened outside the declarator and draws the Crash notice in
+  // its place: `init` (permanent, the tool never got set up) or a tick subscriber
+  // (one frame, consumed by the next collect).
+  pendingCrash: { error: unknown; permanent: boolean } | null;
 }
 
 // The Crash notice: stands in for an instance's windows for a frame whose
@@ -273,6 +282,18 @@ function collectInstance(instance: ToolInstance): WindowNode[] {
     }
     return w;
   });
+}
+
+// Run a tool's init. A throw leaves the tool on the desktop as a permanent
+// Crash notice: it never got set up, so there is nothing to recover to.
+function runInit(instance: ToolInstance, loader: (api: Api) => void): void {
+  try {
+    loader(instance.api);
+  } catch (error) {
+    instance.tickSubscribers.clear();
+    instance.pendingCrash = { error, permanent: true };
+    instance.dirty = true;
+  }
 }
 
 function build(): TestRuntime {
@@ -441,6 +462,7 @@ function build(): TestRuntime {
       dirty: true,
       cache: null,
       lastFailure: null,
+      pendingCrash: null,
     };
     const api = buildApi(instance);
     instance.api = api;
@@ -448,7 +470,7 @@ function build(): TestRuntime {
     instanceOrder.push(instanceId);
     disposed = false;
     if (opts.loader) {
-      opts.loader(api);
+      runInit(instance, opts.loader);
     }
     scheduleRender();
     return info;
@@ -464,7 +486,7 @@ function build(): TestRuntime {
     }
     instance.state = "ready";
     instance.dirty = true;
-    loader(instance.api);
+    runInit(instance, loader);
     scheduleRender();
   }
 
@@ -503,23 +525,38 @@ function build(): TestRuntime {
       return instance.cache;
     }
     let windows: WindowNode[];
-    try {
-      windows = collectInstance(instance);
-      instance.lastFailure = null;
-    } catch (error) {
-      // A throwing declarator crashes only this frame of this instance. The
-      // notice is cached like any frame, so it is drawn until the instance is
-      // next collected (its own requestUpdate, or a tick).
-      const message = error instanceof Error ? error.message : String(error);
-      if (instance.lastFailure !== message) {
-        console.error(`Tool "${instance.info.name}" crashed while rendering:`, error);
+    const pending = instance.pendingCrash;
+    if (pending) {
+      // A tick subscriber's throw crashes one frame; an init throw, every frame.
+      if (!pending.permanent) {
+        instance.pendingCrash = null;
       }
-      instance.lastFailure = message;
-      windows = crashNotice(instance, error);
+      windows = crashFrame(instance, pending.error);
+    } else {
+      try {
+        windows = collectInstance(instance);
+        instance.lastFailure = null;
+      } catch (error) {
+        // A throwing declarator crashes only this frame of this instance. The
+        // notice is cached like any frame, so it is drawn until the instance is
+        // next collected (its own requestUpdate, or a tick).
+        windows = crashFrame(instance, error);
+      }
     }
     instance.cache = windows;
     instance.dirty = false;
     return windows;
+  }
+
+  // The one place a failure becomes a Crash notice: log it once per distinct
+  // message (until a frame succeeds), then return the notice to draw.
+  function crashFrame(instance: ToolInstance, error: unknown): WindowNode[] {
+    const message = error instanceof Error ? error.message : String(error);
+    if (instance.lastFailure !== message) {
+      console.error(`Tool "${instance.info.name}" crashed:`, error);
+    }
+    instance.lastFailure = message;
+    return crashNotice(instance, error);
   }
 
   // Combined composition (single root) — used by tests and as a fallback path.
@@ -607,10 +644,17 @@ function build(): TestRuntime {
         continue;
       }
       for (const subscriber of instance.tickSubscribers) {
-        subscriber();
         fired = true;
         // A tick is an animation frame for this instance — re-collect it.
         instance.dirty = true;
+        try {
+          subscriber();
+        } catch (error) {
+          // Contained: the other subscribers, the other tools and the animation
+          // loop carry on. The subscriber stays subscribed, so a later tick can
+          // succeed and the tool recovers. A permanent init crash is not overwritten.
+          instance.pendingCrash ??= { error, permanent: false };
+        }
       }
     }
     return fired;
@@ -662,6 +706,20 @@ function build(): TestRuntime {
     },
     launchTool,
     initializeTool,
+    moduleFailed(instanceId, error) {
+      const instance = instances.get(instanceId);
+      if (!instance) {
+        return;
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`Failed to load tool "${instance.info.name}":`, error);
+      closeTool(instanceId);
+      // Not tied to the closed tool, so closing it does not take the toast along.
+      toastCenter.show("__host__", `Could not load ${instance.info.name}: ${message}`, {
+        intent: "error",
+        duration: 6000,
+      });
+    },
     isLoading: (instanceId: string) => instances.get(instanceId)?.state === "loading",
     closeTool,
     toolInstances: () => instanceOrder.map((id) => instances.get(id)!.info),

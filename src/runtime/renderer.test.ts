@@ -1,5 +1,12 @@
-import { describe, expect, it } from "vite-plus/test";
-import { toPreact, renderNode, windowToPreact, type RenderContext } from "./renderer.tsx";
+import { describe, expect, it, vi } from "vite-plus/test";
+import {
+  CustomWidget,
+  WidgetBoundary,
+  toPreact,
+  renderNode,
+  windowToPreact,
+  type RenderContext,
+} from "./renderer.tsx";
 import { type WindowNode, type ChildNode } from "./collector.ts";
 import { type Slot } from "./runtime.ts";
 import { h, type VNode } from "preact";
@@ -470,10 +477,10 @@ describe("custom widgets and identity groups", () => {
     const el = windowToPreact(w, makeCtx(new Map()), inertDrag) as any;
     const custom = bodyContent(el)[0];
     // A stable component wrapper (so the live Preact mount survives redraws).
-    expect(custom.type).toBeTypeOf("function");
+    expect(custom.type).toBe(WidgetBoundary);
     expect(custom.key).toBe("1:0");
     // Invoking the wrapper runs the tool's render closure.
-    expect(custom.type(custom.props)).toBe(marker);
+    expect(custom.props.render()).toBe(marker);
   });
 
   it("keys children by (group, position) and skips identityGroup markers", () => {
@@ -494,5 +501,93 @@ describe("custom widgets and identity groups", () => {
     const kids = bodyContent(el);
     expect(kids).toHaveLength(3);
     expect(kids.map((k: any) => k.key)).toStrictEqual(["1:0", "editors:0", "2:0"]);
+  });
+});
+
+// Preact's own order: getDerivedStateFromProps, then render; on a throw below,
+// getDerivedStateFromError and componentDidCatch, then render again.
+function mount(renderWidget: () => unknown) {
+  const boundary = new WidgetBoundary({ render: renderWidget });
+  const apply = (props: { render: () => unknown }) => {
+    boundary.props = props;
+    boundary.state = {
+      ...boundary.state,
+      ...WidgetBoundary.getDerivedStateFromProps(props, boundary.state),
+    };
+  };
+  apply({ render: renderWidget });
+  return {
+    boundary,
+    fail: (error: unknown) => {
+      boundary.state = { ...boundary.state, ...WidgetBoundary.getDerivedStateFromError(error) };
+      boundary.componentDidCatch(error);
+    },
+    // A repaint with this closure; \`error\` is what it throws, if anything.
+    rerender: (next: () => unknown, error?: unknown) => {
+      apply({ render: next });
+      if (error !== undefined) {
+        boundary.state = { ...boundary.state, ...WidgetBoundary.getDerivedStateFromError(error) };
+        boundary.componentDidCatch(error);
+      }
+      boundary.componentDidUpdate();
+    },
+    drawn: () => boundary.render() as any,
+  };
+}
+
+const sameClosure = () => "ok";
+
+describe("WidgetBoundary (a throwing Custom widget)", () => {
+  it("draws the widget until it throws, then a short error with the message", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const m = mount(() => "ok");
+      expect(m.drawn().type).toBe(CustomWidget);
+      m.fail(new Error("widget broke"));
+      expect(JSON.stringify(m.drawn())).toContain("widget broke");
+      expect(m.drawn().type).not.toBe(CustomWidget);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("logs once per failure, not on every repaint", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const m = mount(() => "ok");
+      m.fail(new Error("widget broke"));
+      m.rerender(() => "still broken", new Error("widget broke"));
+      m.rerender(() => "still broken", new Error("widget broke"));
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("tries the widget again when the tool supplies a new closure, and recovers", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const m = mount(() => "ok");
+      m.fail(new Error("widget broke"));
+      m.rerender(() => "fixed");
+      expect(m.drawn().type).toBe(CustomWidget);
+      // and a later failure is logged again
+      m.fail(new Error("again"));
+      expect(spy).toHaveBeenCalledTimes(2);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("keeps the error for a repaint that passes the same closure", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const m = mount(sameClosure);
+      m.fail(new Error("widget broke"));
+      m.rerender(sameClosure);
+      expect(m.drawn().type).not.toBe(CustomWidget);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

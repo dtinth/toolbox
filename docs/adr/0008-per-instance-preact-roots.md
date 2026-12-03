@@ -63,7 +63,18 @@ Per-instance roots alone did not keep the "isolate a throw" promise for the
 declarator: it runs in the Runtime's scheduled render, outside any Preact root, so
 one throwing Tool stopped every Tool's redraw and the host's notifications (issue
 #35). The Runtime now catches a throw from one instance's Declarator, logs it, and
-draws a Crash notice for that frame instead of that instance's Windows. Other
-instances are neither re-run nor blocked, and subscribers are still notified. A
-throw from a Custom widget's Preact render, a tick, an event handler or `init` is
-still not covered.
+draws a Crash notice for that frame instead of that instance's Windows.
+Other
+instances are neither re-run nor blocked, and subscribers are still notified.
+
+Issue #37 closed the rest of the gap, except event handlers. A throwing tick
+subscriber is caught where the Runtime fires it, so it cannot stop another
+subscriber, another Tool's ticks or the animation loop (now one `createAnimationLoop`
+used by both hosts, which reschedules its frame whatever `tick` does); the Tool
+that owns it draws a Crash notice for that frame and stays subscribed. A throwing
+`init`, by either launch path, leaves the Tool on the desktop as a permanent Crash
+notice. A Custom widget's render, which Preact runs inside the instance's root, is
+wrapped in an error boundary: only that widget is replaced by a short error, and
+`DesktopRoots.sync` no longer lets one instance's failed mount stop the others
+being drawn. Event handlers stay uncovered: the browser reports them and nothing
+else breaks.

@@ -9,6 +9,7 @@ import {
   type Toast,
   type ToolInstanceInfo,
 } from "./runtime/index.ts";
+import { createAnimationLoop } from "./runtime/animation-loop.ts";
 import { fuzzyFilter, searchTools } from "./runtime/fuzzy.ts";
 import { shouldInterceptClick } from "./app/click.ts";
 import { runningManifestIds } from "./app/host.ts";
@@ -340,7 +341,12 @@ function DesktopRoots({ runtime }: { runtime: Runtime }) {
           desk.append(el);
           map.set(info.instanceId, el);
         }
-        render(runtime.renderInstance(info.instanceId), el);
+        // One instance failing to mount must not stop the others being drawn.
+        try {
+          render(runtime.renderInstance(info.instanceId), el);
+        } catch (error) {
+          console.error(`Tool "${info.name}" failed to draw:`, error);
+        }
       }
     };
     sync();
@@ -363,30 +369,17 @@ export function EmbedHost({ runtime }: EmbedHostProps) {
   const [inputs, setInputs] = useState<InputRequest[]>(() => runtime.pendingInputs());
 
   useEffect(() => {
-    // The animation loop runs only while a tool has a tick subscriber; an idle
-    // toolbox does no per-frame work.
-    let rafId: number | null = null;
-    const loop = () => {
-      runtime.tick();
-      rafId = runtime.hasTickSubscribers() ? requestAnimationFrame(loop) : null;
-    };
-    const ensureTicking = () => {
-      if (rafId === null && runtime.hasTickSubscribers()) {
-        rafId = requestAnimationFrame(loop);
-      }
-    };
+    const animation = createAnimationLoop(runtime);
     const unsubscribe = runtime.subscribe(() => {
       setToasts(runtime.toasts());
       setPicks(runtime.pendingPicks());
       setInputs(runtime.pendingInputs());
-      ensureTicking();
+      animation.ensure();
     });
-    ensureTicking();
+    animation.ensure();
     return () => {
       unsubscribe();
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-      }
+      animation.stop();
     };
   }, [runtime]);
 
@@ -469,26 +462,15 @@ export function Host({
   const lastInstancesLengthRef = useRef(instances.length);
 
   useEffect(() => {
-    // The animation loop runs only while a tool has a tick subscriber; an idle
-    // toolbox does no per-frame work.
-    let rafId: number | null = null;
-    const loop = () => {
-      runtime.tick();
-      rafId = runtime.hasTickSubscribers() ? requestAnimationFrame(loop) : null;
-    };
-    const ensureTicking = () => {
-      if (rafId === null && runtime.hasTickSubscribers()) {
-        rafId = requestAnimationFrame(loop);
-      }
-    };
+    const animation = createAnimationLoop(runtime);
     const unsubscribe = runtime.subscribe(() => {
       setToasts(runtime.toasts());
       setPicks(runtime.pendingPicks());
       setInputs(runtime.pendingInputs());
       setInstances(runtime.toolInstances());
-      ensureTicking();
+      animation.ensure();
     });
-    ensureTicking();
+    animation.ensure();
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
         e.preventDefault();
@@ -502,9 +484,7 @@ export function Host({
     globalThis.addEventListener("keydown", onKey);
     return () => {
       unsubscribe();
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-      }
+      animation.stop();
       globalThis.removeEventListener("keydown", onKey);
     };
   }, [onPaletteOpenChange, runtime]);

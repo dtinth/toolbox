@@ -2,26 +2,57 @@ import type { Api } from "../../api.d.ts";
 
 const BROKEN_FOR_MS = 5000;
 
-// A tool that throws on its next frame, to try the Crash notice in a browser.
-// A crashed frame draws no button, so recovery has to come from the tool itself:
-// it stays broken for a few seconds, and the tick that re-collects it every frame
-// lets it recover once the time is up.
+// A tool that breaks on demand, to try each way a tool can fail in a browser:
+// its declarator, a tick subscriber, or a Custom widget. Each stays broken for a
+// few seconds and then recovers by itself. A crashed frame draws no button, so
+// recovery cannot depend on one. (An init that throws is `Crash test (init)`.)
 export default function init(api: Api) {
-  let brokenUntil = 0;
-  api.tick(() => {});
+  const { h } = api.preact;
+  let declaratorBrokenUntil = 0;
+  let widgetBrokenUntil = 0;
+  // Subscribed only while a tick failure is being tried: a tool that ticks for
+  // life keeps the whole toolbox redrawing at 60fps.
+  let stopTicking: (() => void) | null = null;
+
+  const breakDeclarator = () => {
+    declaratorBrokenUntil = Date.now() + BROKEN_FOR_MS;
+    api.requestUpdate();
+    // Re-collect once the time is up so the real window comes back.
+    setTimeout(api.requestUpdate, BROKEN_FOR_MS + 50);
+  };
+
+  const breakTick = () => {
+    const until = Date.now() + BROKEN_FOR_MS;
+    stopTicking?.();
+    stopTicking = api.tick(() => {
+      if (Date.now() < until) {
+        throw new Error("Crash test's tick broke on purpose; it recovers in a few seconds.");
+      }
+      stopTicking?.();
+      stopTicking = null;
+    });
+  };
+
+  const breakWidget = () => {
+    widgetBrokenUntil = Date.now() + BROKEN_FOR_MS;
+    api.requestUpdate();
+    setTimeout(api.requestUpdate, BROKEN_FOR_MS + 50);
+  };
+
   api.onRender = () => {
     api.ui.window.setTitle("Crash test");
-    if (Date.now() < brokenUntil) {
-      throw new Error(`Crash test broke on purpose; it recovers in a few seconds.`);
+    if (Date.now() < declaratorBrokenUntil) {
+      throw new Error("Crash test's declarator broke on purpose; it recovers in a few seconds.");
     }
-    api.ui.row(() => {
-      api.ui.label("Working normally.");
-      api.ui.button("Break for 5 seconds", {
-        onClick: () => {
-          brokenUntil = Date.now() + BROKEN_FOR_MS;
-          api.requestUpdate();
-        },
-      });
+    api.ui.label("Working normally.");
+    api.ui.button("Break the declarator for 5 seconds", { onClick: breakDeclarator });
+    api.ui.button("Break a tick for 5 seconds", { onClick: breakTick });
+    api.ui.button("Break the custom widget for 5 seconds", { onClick: breakWidget });
+    api.ui.custom(() => {
+      if (Date.now() < widgetBrokenUntil) {
+        throw new Error("Crash test's widget broke on purpose; it recovers in a few seconds.");
+      }
+      return h("div", null, "Custom widget working normally.");
     });
   };
 }
