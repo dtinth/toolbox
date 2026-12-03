@@ -300,7 +300,7 @@ export default function init(api: Api) {
     // Fixed width so the long address truncates instead of stretching the window.
     api.ui.window.setWidth(420);
     api.ui.label(
-      "Experimental. Loads Tailcat's browser build (about 7 MB) from tailscale.github.io when you start. Data goes end-to-end encrypted through public relays.",
+      "Experimental. Loads Tailcat's browser build (about 7 MB) from tailscale.github.io when you start, and runs it in an isolated frame. Data goes end-to-end encrypted through public relays.",
     );
     api.ui.segmented(mode, {
       options: [
