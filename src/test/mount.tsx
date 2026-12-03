@@ -112,7 +112,15 @@ export async function settle(): Promise<void> {
   await nextFrame();
 }
 
-function DesktopHarness({ runtime, tools }: { runtime: Runtime; tools: ManifestEntry[] }) {
+function DesktopHarness({
+  runtime,
+  tools,
+  onLaunch,
+}: {
+  runtime: Runtime;
+  tools: ManifestEntry[];
+  onLaunch: (id: string) => void;
+}) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   return (
     <Host
@@ -120,7 +128,7 @@ function DesktopHarness({ runtime, tools }: { runtime: Runtime; tools: ManifestE
       manifest={tools}
       paletteOpen={paletteOpen}
       onPaletteOpenChange={setPaletteOpen}
-      onLaunch={() => {}}
+      onLaunch={onLaunch}
     />
   );
 }
@@ -132,11 +140,16 @@ export function mount(options: MountOptions = {}): Mounted {
   document.body.append(container);
   const manifest = Object.keys(tools).map((id) => ({ id, name: id }));
 
+  // The Palette launches through the same path as `launch` below.
+  const launchFromPalette = (id: string) => {
+    void launch(id);
+  };
+
   render(
     kind === "embed" ? (
       <EmbedHost runtime={runtime} />
     ) : (
-      <DesktopHarness runtime={runtime} tools={manifest} />
+      <DesktopHarness runtime={runtime} tools={manifest} onLaunch={launchFromPalette} />
     ),
     container,
   );
