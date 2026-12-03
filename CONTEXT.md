@@ -43,8 +43,18 @@ frame only: the next time the Tool is collected the Declarator runs again, and i
 it succeeds the real Windows return (a throwing subscriber stays subscribed, so a
 later tick can succeed; it never stops another subscriber, another Tool's ticks
 or the animation loop). An `init` that throws, by either launch path, is
-permanent: the Tool never got set up, so the notice stays until it is closed. The
-Tool's own state is untouched. Each error also goes to `console.error`, once per
+permanent until restarted: the Tool never got set up, so the notice stays until it
+is restarted or closed. The Tool's own state is untouched. The notice's message is
+copyable, and beside it is a **Restart** button (issue #43) that runs the Tool's
+`init` again, from the same loader, on the same instance id, so its **Slots**, its
+place in the **Layout** and its **Workspace** entry stay. What the Tool held is
+dropped: its tick subscribers, toasts, pending dialogs, `onRender` and the crash.
+The Tool gets a fresh **API**, and the old one goes inert: `requestUpdate`, `tick`
+(returns a no-op unsubscribe), `toast.show` (a handle that does nothing), `dialog.*`
+(resolve `undefined`), `withProgress` (runs the task, shows nothing) and `dispose`
+(and its `onRender` setter) do nothing, so a timer left over from the old run cannot
+redraw, crash or close the new one. If the new `init` throws, the notice shows again
+with the new error, and Restart can be pressed any number of times. Each error also goes to `console.error`, once per
 distinct message until a frame succeeds. A **Custom widget** that throws is
 contained smaller: the widget alone shows a short error with the message and the
 rest of its Window stays, until the Tool's next frame supplies a closure that
