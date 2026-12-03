@@ -211,6 +211,31 @@ interface ToolInstance {
   // so a redraw of one instance never re-runs another's onRender.
   dirty: boolean;
   cache: WindowNode[] | null;
+  // Message of this instance's previous failed frame, so a tool that throws on
+  // every tick is logged once, not sixty times a second. Cleared on success.
+  lastFailure: string | null;
+}
+
+// The Crash notice: stands in for an instance's windows for a frame whose
+// declarator threw. One main Window on the instance's own main Slot, so it
+// keeps its place; the default close button closes the tool.
+function crashNotice(instance: ToolInstance, error: unknown): WindowNode[] {
+  const message = error instanceof Error ? error.message : String(error);
+  return [
+    {
+      kind: "window",
+      id: scopeId(instance.info.instanceId, "__main__"),
+      title: instance.info.name,
+      children: [
+        { kind: "label", text: "This tool hit an error." },
+        { kind: "label", text: message },
+      ],
+      menus: [],
+      onClose: () => {
+        instance.api.dispose();
+      },
+    },
+  ];
 }
 
 // Run one instance's declarator and return its scoped windows. Loading
@@ -415,6 +440,7 @@ function build(): TestRuntime {
       state: opts.loader ? "ready" : "loading",
       dirty: true,
       cache: null,
+      lastFailure: null,
     };
     const api = buildApi(instance);
     instance.api = api;
@@ -476,7 +502,21 @@ function build(): TestRuntime {
     if (!instance.dirty && instance.cache) {
       return instance.cache;
     }
-    const windows = collectInstance(instance);
+    let windows: WindowNode[];
+    try {
+      windows = collectInstance(instance);
+      instance.lastFailure = null;
+    } catch (error) {
+      // A throwing declarator crashes only this frame of this instance. The
+      // notice is cached like any frame, so it is drawn until the instance is
+      // next collected (its own requestUpdate, or a tick).
+      const message = error instanceof Error ? error.message : String(error);
+      if (instance.lastFailure !== message) {
+        console.error(`Tool "${instance.info.name}" crashed while rendering:`, error);
+      }
+      instance.lastFailure = message;
+      windows = crashNotice(instance, error);
+    }
     instance.cache = windows;
     instance.dirty = false;
     return windows;

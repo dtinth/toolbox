@@ -42,6 +42,11 @@
       "id": "age",
       "name": "age",
       "description": "Encrypt and decrypt blobs with age (X25519 keys, passkey-protected)."
+    },
+    {
+      "id": "crash-test",
+      "name": "Crash test",
+      "description": "Throws on demand, to try the Crash notice."
     }
   ]
 }
