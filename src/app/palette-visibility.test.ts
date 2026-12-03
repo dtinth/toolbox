@@ -1,52 +1,31 @@
 import { describe, expect, it } from "vite-plus/test";
-import { computePaletteVisibility } from "./palette-visibility.ts";
+import { canClosePalette, paletteOpenAfterCountChange } from "./palette-visibility.ts";
 
-describe("computePaletteVisibility", () => {
-  it("auto-opens the palette on first load with no tools running", () => {
-    const result = computePaletteVisibility({
-      userToggledOpen: false,
-      runningCount: 0,
-      userDismissed: false,
-    });
-    expect(result.isOpen).toBeTruthy();
-    expect(result.canClose).toBeFalsy();
+describe("canClosePalette", () => {
+  it("cannot be closed by Escape when no tool runs", () => {
+    expect(canClosePalette(0)).toBeFalsy();
   });
 
-  it("re-opens the palette after the last tool closes (userDismissed cleared)", () => {
-    const result = computePaletteVisibility({
-      userToggledOpen: false,
-      runningCount: 0,
-      userDismissed: false,
-    });
-    expect(result.isOpen).toBeTruthy();
+  it("can be closed when a tool runs", () => {
+    expect(canClosePalette(1)).toBeTruthy();
+  });
+});
+
+describe("paletteOpenAfterCountChange", () => {
+  it("opens on first load with no tools", () => {
+    expect(paletteOpenAfterCountChange(false, null, 0)).toBeTruthy();
   });
 
-  it("stays closed after the user dismissed the palette by launching a tool", () => {
-    const result = computePaletteVisibility({
-      userToggledOpen: false,
-      runningCount: 0,
-      userDismissed: true,
-    });
-    expect(result.isOpen).toBeFalsy();
+  it("opens again after the last tool closes", () => {
+    expect(paletteOpenAfterCountChange(false, 1, 0)).toBeTruthy();
   });
 
-  it("opens the palette and allows closing when tools are running and the user has toggled it open", () => {
-    const result = computePaletteVisibility({
-      userToggledOpen: true,
-      runningCount: 2,
-      userDismissed: false,
-    });
-    expect(result.isOpen).toBeTruthy();
-    expect(result.canClose).toBeTruthy();
+  it("closes when the first tool starts, even if the person opened it by hand", () => {
+    expect(paletteOpenAfterCountChange(true, 0, 1)).toBeFalsy();
   });
 
-  it("keeps the palette closed and allows closing when tools are running and the user has toggled it closed", () => {
-    const result = computePaletteVisibility({
-      userToggledOpen: false,
-      runningCount: 1,
-      userDismissed: false,
-    });
-    expect(result.isOpen).toBeFalsy();
-    expect(result.canClose).toBeTruthy();
+  it("leaves the flag alone while tools keep running", () => {
+    expect(paletteOpenAfterCountChange(true, 1, 2)).toBeTruthy();
+    expect(paletteOpenAfterCountChange(false, 2, 1)).toBeFalsy();
   });
 });
