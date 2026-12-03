@@ -34,14 +34,23 @@ width a tool asks for with `ui.window.setWidth`.
 _Avoid_: window state, placement, cell
 
 **Crash notice**:
-What the **Runtime** draws in place of a **Tool**'s **Windows** for a frame whose
-**Declarator** threw: one main **Window** on the Tool's own main **Slot**, titled
-with the Tool's name, saying it hit an error and showing the error's message. Its
-close button closes the Tool. A crash is per frame: the next time the Tool is
-collected the Declarator runs again, and if it succeeds the real Windows return.
-The Tool's own state is untouched. The error also goes to `console.error`, once per
-distinct message until a frame succeeds. Covers the Declarator only, not a
-**Custom widget**'s render, ticks, event handlers or `init`.
+What the **Runtime** draws in place of a **Tool**'s **Windows** when the Tool
+fails outside the browser's own error reporting: one main **Window** on the Tool's
+own main **Slot**, titled with the Tool's name, saying it hit an error and showing
+the error's message. Its close button closes the Tool. Three failures draw one.
+A **Declarator** that throws, or a tick subscriber that throws, crashes that
+frame only: the next time the Tool is collected the Declarator runs again, and if
+it succeeds the real Windows return (a throwing subscriber stays subscribed, so a
+later tick can succeed; it never stops another subscriber, another Tool's ticks
+or the animation loop). An `init` that throws, by either launch path, is
+permanent: the Tool never got set up, so the notice stays until it is closed. The
+Tool's own state is untouched. Each error also goes to `console.error`, once per
+distinct message until a frame succeeds. A **Custom widget** that throws is
+contained smaller: the widget alone shows a short error with the message and the
+rest of its Window stays, until the Tool's next frame supplies a closure that
+renders. A module that fails to load has no Tool to draw in, so it is an error
+toast naming the Tool. Not covered: event handlers (the browser reports them and
+nothing else breaks).
 
 **Dormant slot**:
 A **Slot** whose `present` is false — the tool is running but is not declaring
