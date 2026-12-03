@@ -629,9 +629,6 @@ function build(): TestRuntime {
     pendingRender = true;
     queueMicrotask(() => {
       pendingRender = false;
-      if (instanceOrder.length > 0) {
-        renderAll();
-      }
       notify();
     });
   }
