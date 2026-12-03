@@ -19,6 +19,23 @@ const clicker: ToolInit = (api) => {
   };
 };
 
+// A tool that uses the form widgets: a labelled combobox and a primary button.
+const form: ToolInit = (api) => {
+  let type = "";
+  api.onRender = () => {
+    api.ui.textInput(type, {
+      label: "New type",
+      suggestions: ["text/plain", "image/png"],
+      onChange: (v) => {
+        type = v;
+        api.requestUpdate();
+      },
+    });
+    api.ui.button("Go", { variant: "primary" });
+    api.ui.label(`type: ${type}`, { tone: "muted" });
+  };
+};
+
 const brokenDeclarator: ToolInit = (api) => {
   api.onRender = () => {
     throw new Error("declarator broke");
@@ -122,6 +139,18 @@ describe("Host in a DOM", () => {
     expect(mounted.getByText("clicks: 0")).toBeTruthy();
     await mounted.click(mounted.getByRole("button", "Add"));
     expect(mounted.getByText("clicks: 1")).toBeTruthy();
+  });
+
+  it("picks a suggestion from a combobox in a window, and the tool redraws", async () => {
+    mounted = mount({ tools: { form } });
+    await mounted.launch("form");
+    const field = mounted.container.querySelector("input[role=combobox]") as HTMLInputElement;
+    expect(field.labels?.[0]?.textContent).toBe("New type");
+    field.dispatchEvent(new FocusEvent("focus"));
+    await mounted.settle();
+    await mounted.click(document.querySelectorAll<HTMLElement>("[role=option]")[1]);
+    expect(mounted.getByText("type: image/png")).toBeTruthy();
+    expect(mounted.getByRole("button", "Go").className).toContain("bg-toolbox-accent");
   });
 
   it("shows the Crash notice for a tool whose onRender throws, and the other tool still works", async () => {

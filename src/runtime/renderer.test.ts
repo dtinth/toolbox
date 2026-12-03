@@ -202,6 +202,9 @@ describe("windowToPreact (pure window markup)", () => {
 // A trivial renderChild stub for leaf node tests that need no child resolution.
 const noChild = (): VNode => h("span", null) as VNode;
 
+const buttonClass = (variant?: "default" | "primary" | "subtle") =>
+  (renderNode({ kind: "button", label: "B", variant }, noChild) as any).props.class as string;
+
 // Recursively collect all text from a vnode tree.
 const collectText = (n: any): string => {
   if (n === null || n === undefined || typeof n === "boolean") {
@@ -278,6 +281,41 @@ describe("renderNode (pure node renderer)", () => {
   it("respects an explicit rows value on textarea", () => {
     const el = renderNode({ kind: "textarea", value: "", rows: 10 }, noChild) as any;
     expect(el.props.rows).toBe(10);
+  });
+
+  it("renders a muted label small, and a default label unchanged", () => {
+    const muted = renderNode({ kind: "label", text: "hint", tone: "muted" }, noChild) as any;
+    expect(muted.props.class).toContain("text-toolbox-muted");
+    expect(muted.props.class).toContain("text-xs");
+    const plain = renderNode({ kind: "label", text: "x", tone: "default" }, noChild) as any;
+    expect(plain.props.class).toBeUndefined();
+  });
+
+  it("renders button variants with their own look and a touch height", () => {
+    expect(buttonClass("primary")).toContain("bg-toolbox-accent");
+    expect(buttonClass("primary")).toContain("text-toolbox-deepest");
+    expect(buttonClass("subtle")).toContain("bg-transparent");
+    expect(buttonClass("subtle")).not.toContain("bg-toolbox-accent");
+    expect(buttonClass()).toBe(buttonClass("default"));
+    expect(buttonClass()).toContain("bg-toolbox-content");
+    for (const v of ["default", "primary", "subtle"] as const) {
+      expect(buttonClass(v)).toContain("pointer-coarse:min-h-11");
+      expect(buttonClass(v)).toContain("focus-visible:outline-focused");
+    }
+  });
+
+  it("lets a row wrap only when asked, and aligns labelled fields to the bottom", () => {
+    const plain = renderNode({ kind: "row", children: [] }, noChild) as any;
+    expect(plain.props.class).not.toContain("flex-wrap");
+    expect(plain.props.class).toContain("items-center");
+    const wrap = renderNode({ kind: "row", children: [], wrap: true }, noChild) as any;
+    expect(wrap.props.class).toContain("flex-wrap");
+    expect(wrap.props.class).toContain("gap-2");
+    const labelled = renderNode(
+      { kind: "row", children: [{ kind: "textInput", value: "", label: "L" }] },
+      noChild,
+    ) as any;
+    expect(labelled.props.class).toContain("items-end");
   });
 
   it("renders a spinner with data-toolbox-spinner attribute", () => {

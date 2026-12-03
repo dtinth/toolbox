@@ -382,4 +382,28 @@ describe("collector", () => {
     }
     expect(markers[1].group).toBeUndefined();
   });
+
+  it("collects the form widget options, and leaves them out when not given", () => {
+    const result = collect((ui) => {
+      ui.label("hint", { tone: "muted" });
+      ui.button("Go", { variant: "primary" });
+      ui.row(
+        () => {
+          ui.textInput("a", { label: "A", suggestions: ["x", "y"] });
+          ui.textarea("b", { label: "B" });
+        },
+        { wrap: true },
+      );
+      ui.label("plain");
+      ui.button("Plain");
+    });
+    const [label, button, row, plainLabel, plainButton] = result[0].children as any[];
+    expect(label).toMatchObject({ kind: "label", tone: "muted" });
+    expect(button).toMatchObject({ kind: "button", variant: "primary" });
+    expect(row.wrap).toBeTruthy();
+    expect(row.children[0]).toMatchObject({ label: "A", suggestions: ["x", "y"] });
+    expect(row.children[1]).toMatchObject({ kind: "textarea", label: "B" });
+    expect(Object.hasOwn(plainLabel, "tone")).toBeFalsy();
+    expect(Object.hasOwn(plainButton, "variant")).toBeFalsy();
+  });
 });

@@ -1,8 +1,8 @@
-import { h, render, type VNode } from "preact";
+import { h, type VNode } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
 import { fuzzyFilter } from "../fuzzy.ts";
 import { type FileAction } from "./file-actions.ts";
+import { openPopover } from "./popover.ts";
 
 const GROUP_ORDER = ["in", "out", "clear"] as const;
 
@@ -166,28 +166,8 @@ export interface CommandMenuOptions {
 export function openCommandMenu(options: CommandMenuOptions): () => void {
   const { anchor, actions, onChoose, onClose, onPaste } = options;
   const doc = anchor.ownerDocument;
-  const host = doc.createElement("div");
-  host.dataset.toolboxChrome = "";
-  doc.body.append(host);
-
-  render(h(CommandList, { actions, onChoose }), host);
-
-  const pop = host.firstElementChild as HTMLElement;
-  const stop = autoUpdate(
-    anchor,
-    pop,
-    () => {
-      void (async () => {
-        const { x, y } = await computePosition(anchor, pop, {
-          placement: "bottom-start",
-          middleware: [offset(4), flip(), shift({ padding: 8 })],
-        });
-        pop.style.left = `${x}px`;
-        pop.style.top = `${y}px`;
-      })();
-    },
-    { animationFrame: true },
-  );
+  const popover = openPopover(anchor, h(CommandList, { actions, onChoose }) as VNode);
+  const host = popover.host;
 
   const onPointerDown = (e: PointerEvent) => {
     const target = e.target as globalThis.Node;
@@ -216,11 +196,9 @@ export function openCommandMenu(options: CommandMenuOptions): () => void {
   host.addEventListener("paste", onPasteEvent);
 
   return () => {
-    stop();
     doc.removeEventListener("pointerdown", onPointerDown, true);
     doc.removeEventListener("keydown", onKey);
     host.removeEventListener("paste", onPasteEvent);
-    render(null, host);
-    host.remove();
+    popover.close();
   };
 }

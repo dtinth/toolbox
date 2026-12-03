@@ -210,7 +210,8 @@ export default function init(api: Api) {
     });
     if (file === null) {
       ui.textarea(text, {
-        placeholder: "…or type text to send",
+        label: "Or type text to send",
+        placeholder: "Text",
         rows: 3,
         onChange: (v) => {
           text = v;
@@ -218,8 +219,8 @@ export default function init(api: Api) {
         },
       });
     }
-    ui.label("Receiver's address:");
     ui.textInput(addrInput, {
+      label: "Receiver's address",
       placeholder: "tc… (from the receiver)",
       onChange: (v) => {
         addrInput = v;
@@ -227,6 +228,7 @@ export default function init(api: Api) {
       },
     });
     ui.button(sending ? "Sending…" : "Send", {
+      variant: "primary",
       onClick: () => {
         if (!sending) {
           void send();
@@ -242,8 +244,9 @@ export default function init(api: Api) {
     const ui = api.ui;
     switch (phase) {
       case "idle": {
-        ui.label("Get an address, then give it to the sender.");
+        ui.label("Get an address, then give it to the sender.", { tone: "muted" });
         ui.button("Start receiving", {
+          variant: "primary",
           onClick: () => {
             void startReceiving();
           },
@@ -257,7 +260,7 @@ export default function init(api: Api) {
       case "waiting": {
         ui.label("Waiting for the sender. Give them this address:");
         ui.copyableText(address);
-        ui.label("To send from a terminal: tailcat <address> < file");
+        ui.label("To send from a terminal: tailcat <address> < file", { tone: "muted" });
         ui.button("Stop", {
           onClick: () => {
             void cancelReceiving();
@@ -301,6 +304,7 @@ export default function init(api: Api) {
     api.ui.window.setWidth(420);
     api.ui.label(
       "Experimental. Loads Tailcat's browser build (about 7 MB) from tailscale.github.io when you start, and runs it in an isolated frame. Data goes end-to-end encrypted through public relays.",
+      { tone: "muted" },
     );
     api.ui.segmented(mode, {
       options: [

@@ -4,14 +4,25 @@ import type { VNode, WindowPersistence } from "../../api.d.ts";
 
 export type { WindowPersistence } from "../../api.d.ts";
 
+export type ButtonVariant = "default" | "primary" | "subtle";
+export type LabelTone = "default" | "muted";
+
 export type Node =
-  | { kind: "label"; text: string }
-  | { kind: "button"; label: string; onClick?: () => void }
-  | { kind: "row"; children: ChildNode[] }
-  | { kind: "textInput"; value: string; placeholder?: string; onChange?: (v: string) => void }
+  | { kind: "label"; text: string; tone?: LabelTone }
+  | { kind: "button"; label: string; variant?: ButtonVariant; onClick?: () => void }
+  | { kind: "row"; children: ChildNode[]; wrap?: boolean }
+  | {
+      kind: "textInput";
+      value: string;
+      label?: string;
+      suggestions?: string[];
+      placeholder?: string;
+      onChange?: (v: string) => void;
+    }
   | {
       kind: "textarea";
       value: string;
+      label?: string;
       placeholder?: string;
       onChange?: (v: string) => void;
       rows?: number;
@@ -80,16 +91,21 @@ export interface Ui {
     onClose: (handler: () => void) => void;
     setPersistence: (policy: WindowPersistence) => void;
   };
-  label: (text: string) => void;
-  button: (label: string, opts?: { onClick?: () => void }) => void;
-  row: (cb: () => void) => void;
+  label: (text: string, opts?: { tone?: LabelTone }) => void;
+  button: (label: string, opts?: { variant?: ButtonVariant; onClick?: () => void }) => void;
+  row: (cb: () => void, opts?: { wrap?: boolean }) => void;
   textInput: (
     value: string,
-    opts?: { placeholder?: string; onChange?: (v: string) => void },
+    opts?: {
+      label?: string;
+      suggestions?: string[];
+      placeholder?: string;
+      onChange?: (v: string) => void;
+    },
   ) => void;
   textarea: (
     value: string,
-    opts?: { placeholder?: string; onChange?: (v: string) => void; rows?: number },
+    opts?: { label?: string; placeholder?: string; onChange?: (v: string) => void; rows?: number },
   ) => void;
   checkbox: (
     label: string,
@@ -207,15 +223,28 @@ export const ui: Ui = {
       },
     },
   ),
-  label(text) {
-    top(need()).children.push({ kind: "label", text });
+  label(text, opts) {
+    top(need()).children.push({
+      kind: "label",
+      text,
+      ...(opts?.tone !== undefined && { tone: opts.tone }),
+    });
   },
   button(label, opts) {
-    top(need()).children.push({ kind: "button", label, onClick: opts?.onClick });
+    top(need()).children.push({
+      kind: "button",
+      label,
+      ...(opts?.variant !== undefined && { variant: opts.variant }),
+      onClick: opts?.onClick,
+    });
   },
-  row(body) {
+  row(body, opts) {
     const state = need();
-    const node: Node = { kind: "row", children: [] };
+    const node: Node = {
+      kind: "row",
+      children: [],
+      ...(opts?.wrap !== undefined && { wrap: opts.wrap }),
+    };
     state.stack.push(node);
     body();
     state.stack.pop();
@@ -225,6 +254,8 @@ export const ui: Ui = {
     top(need()).children.push({
       kind: "textInput",
       value,
+      ...(opts?.label !== undefined && { label: opts.label }),
+      ...(opts?.suggestions !== undefined && { suggestions: opts.suggestions }),
       placeholder: opts?.placeholder,
       onChange: opts?.onChange,
     });
@@ -233,6 +264,7 @@ export const ui: Ui = {
     top(need()).children.push({
       kind: "textarea",
       value,
+      ...(opts?.label !== undefined && { label: opts.label }),
       placeholder: opts?.placeholder,
       onChange: opts?.onChange,
       rows: opts?.rows,
