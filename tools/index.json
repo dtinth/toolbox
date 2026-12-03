@@ -29,6 +29,11 @@
       "description": "Inspect a blob received via file picker, drop, or paste."
     },
     {
+      "id": "retype",
+      "name": "Change File Type",
+      "description": "Give a file a new type and name. The bytes stay the same."
+    },
+    {
       "id": "ipad-frame",
       "name": "iPad Frame",
       "description": "Drop an iPad screenshot into a device bezel."
