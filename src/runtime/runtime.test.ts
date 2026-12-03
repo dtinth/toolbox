@@ -299,6 +299,72 @@ describe("runtime", () => {
     expect(ticks).toBe(2);
   });
 
+  it("api.tick after init notifies runtime subscribers (issue #39)", async () => {
+    const runtime = createTestRuntime();
+    let api!: Api;
+    runtime.loadTool((a) => {
+      api = a;
+      a.onRender = () => {};
+    });
+    await Promise.resolve();
+    let notified = 0;
+    runtime.subscribe(() => {
+      notified++;
+    });
+    api.tick(() => {});
+    await Promise.resolve();
+    expect(notified).toBeGreaterThan(0);
+  });
+
+  it("api.tick in init before onRender is set still draws the tool's first frame", async () => {
+    const runtime = createTestRuntime();
+    runtime.subscribe(() => {
+      for (const i of runtime.toolInstances()) {
+        runtime.renderInstance(i.instanceId);
+      }
+    });
+    runtime.launchTool({
+      manifestId: "a",
+      name: "A",
+      loader: (api) => {
+        api.tick(() => {});
+        api.onRender = () => {
+          api.ui.label("real frame");
+        };
+      },
+    });
+    await Promise.resolve();
+    runtime.render();
+    expect(JSON.stringify(runtime.windowTree.map((w) => w.children))).toContain("real frame");
+  });
+
+  it("api.tick during onRender does not run subscribers in the middle of the declarator", async () => {
+    const runtime = createTestRuntime();
+    let inDeclarator = false;
+    let notifiedDuring = false;
+    let subscribed = false;
+    runtime.subscribe(() => {
+      if (inDeclarator) {
+        notifiedDuring = true;
+      }
+    });
+    runtime.loadTool((api) => {
+      api.onRender = () => {
+        inDeclarator = true;
+        if (!subscribed) {
+          subscribed = true;
+          api.tick(() => {});
+        }
+        inDeclarator = false;
+      };
+    });
+    await Promise.resolve();
+    runtime.render();
+    await Promise.resolve();
+    expect(subscribed).toBeTruthy();
+    expect(notifiedDuring).toBeFalsy();
+  });
+
   it("api.tick returns an unsubscribe function", () => {
     const runtime = createTestRuntime();
     let ticks = 0;
