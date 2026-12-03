@@ -94,6 +94,8 @@ export interface WindowNode {
   width?: number;
   onClose?: () => void;
   persistence?: WindowPersistence;
+  /** Set on the placeholder a loading tool shows. Its size is not the tool's real size. */
+  loading?: boolean;
 }
 
 export interface Ui {

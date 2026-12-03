@@ -29,6 +29,7 @@ export function toPreact(
   onResizeWindow: (id: string, width: number, height: number) => void,
   dock?: DockContext,
   popout?: PopoutContext,
+  onSettleWindow?: (id: string, x: number, y: number, done: boolean) => void,
 ): VNode {
   const ctx: RenderContext = {
     slots,
@@ -38,6 +39,7 @@ export function toPreact(
     onResizeWindow,
     dock,
     popout,
+    onSettleWindow,
   };
   return h(Fragment, null, ...windows.map((w) => h(Window, { w, ctx, key: w.id }))) as VNode;
 }

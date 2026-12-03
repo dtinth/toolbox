@@ -5,6 +5,7 @@ import {
   MIN_WINDOW_HEIGHT,
   MIN_WINDOW_WIDTH,
   scopeId,
+  settledPosition,
   TITLE_BAR_HEIGHT,
 } from "./window-manager.ts";
 
@@ -531,5 +532,67 @@ describe("pop-out flag", () => {
     expect(wm.arrangement().slots.a).not.toHaveProperty("poppedOut");
     wm.setPoppedOut("a", false);
     expect(wm.slots.get("a")?.poppedOut).toBeFalsy();
+  });
+});
+
+describe("automatic placement", () => {
+  const viewport = { width: 800, height: 600 };
+
+  it("keeps the centre while the size grows", () => {
+    const anchor = { x: 400, y: 300 };
+    const small = settledPosition(anchor, { width: 300, height: 100 }, viewport);
+    const big = settledPosition(anchor, { width: 500, height: 400 }, viewport);
+    expect([small.x + 150, small.y + 50]).toStrictEqual([400, 300]);
+    expect([big.x + 250, big.y + 200]).toStrictEqual([400, 300]);
+  });
+
+  it("follows the cascade offset of the anchor", () => {
+    const wm = createWindowManager();
+    wm.place(["a"]);
+    wm.place(["b"]);
+    expect(wm.slots.get("a")?.anchor).toStrictEqual({ x: 400, y: 300 });
+    expect(wm.slots.get("b")?.anchor).toStrictEqual({ x: 430, y: 330 });
+  });
+
+  it("keeps the title bar on screen for a window bigger than the viewport", () => {
+    const anchor = { x: 400, y: 300 };
+    const huge = settledPosition(anchor, { width: 2000, height: 2000 }, viewport);
+    expect(huge).toStrictEqual({ x: 0, y: 0 });
+    const phone = { width: 390, height: 700 };
+    const edge = settledPosition({ x: 380, y: 690 }, { width: 100, height: 20 }, phone);
+    expect(edge.x).toBeLessThanOrEqual(phone.width - MIN_WINDOW_WIDTH);
+    expect(edge.y).toBeLessThanOrEqual(phone.height - TITLE_BAR_HEIGHT);
+  });
+
+  it("settles a new Slot, and ends when done", () => {
+    const wm = createWindowManager();
+    wm.place(["a"]);
+    wm.settle("a", 10, 20, false);
+    expect(wm.slots.get("a")).toMatchObject({ x: 10, y: 20 });
+    expect(wm.slots.get("a")?.anchor).not.toBeNull();
+    wm.settle("a", 11, 21, true);
+    expect(wm.slots.get("a")?.anchor).toBeNull();
+    wm.settle("a", 99, 99, true);
+    expect(wm.slots.get("a")).toMatchObject({ x: 11, y: 21 });
+  });
+
+  it("stops being automatic when the person moves or resizes it", () => {
+    const wm = createWindowManager();
+    wm.place(["a", "b"]);
+    wm.move("a", 1, 2);
+    wm.resize("b", 300, 200);
+    expect(wm.slots.get("a")?.anchor).toBeNull();
+    expect(wm.slots.get("b")?.anchor).toBeNull();
+    wm.settle("a", 50, 50, false);
+    expect(wm.slots.get("a")).toMatchObject({ x: 1, y: 2 });
+  });
+
+  it("adopts saved Slots in place, and never saves the anchor", () => {
+    const wm = createWindowManager();
+    wm.adopt({ slots: { a: { x: 5, y: 6, zIndex: 1, width: null, height: null } }, layout: null });
+    wm.settle("a", 50, 50, true);
+    expect(wm.slots.get("a")).toMatchObject({ x: 5, y: 6, anchor: null });
+    wm.place(["b"]);
+    expect(wm.arrangement().slots.b).not.toHaveProperty("anchor");
   });
 });

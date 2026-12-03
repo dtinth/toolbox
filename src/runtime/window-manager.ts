@@ -44,10 +44,19 @@ export interface Slot {
    */
   width: number | null;
   height: number | null;
+  /**
+   * The point a new window is still centred on, or null once its place is the
+   * person's (or the tool has first loaded). While set, the window's position
+   * is "automatic": the renderer re-centres it on this point whenever its
+   * measured size changes, so a loading window that grows keeps its centre.
+   * Transient like `present`: never stored. A restored Slot always has null,
+   * because its position is the person's.
+   */
+  anchor: { x: number; y: number } | null;
 }
 
-/** A Slot as a Workspace stores it: everything but the two flags that are never stored. */
-export type SavedSlot = Omit<Slot, "present" | "poppedOut">;
+/** A Slot as a Workspace stores it: everything but the flags that are never stored. */
+export type SavedSlot = Omit<Slot, "present" | "poppedOut" | "anchor">;
 
 /** What the user arranged: every Slot, and the Layout tree. */
 export interface Arrangement {
@@ -109,8 +118,15 @@ export interface WindowManager {
    */
   focus: (id: string) => boolean;
 
-  /** Update the position of a window. */
+  /** Update the position of a window. The person chose it, so it is no longer automatic. */
   move: (id: string, x: number, y: number) => void;
+
+  /**
+   * Re-seat a window whose position is still automatic (it has an `anchor`),
+   * after the renderer measured it. With `done`, automatic placement ends. A
+   * no-op for an unknown id, or a Slot that is not automatic.
+   */
+  settle: (id: string, x: number, y: number, done: boolean) => void;
 
   /**
    * Set the size of a window, clamped to MIN_WINDOW_WIDTH/HEIGHT. Position and
@@ -209,6 +225,22 @@ function cascadeOffset(taken: number, cx: number, cy: number, vw: number, vh: nu
 }
 
 /**
+ * Where the top-left corner goes so a window of `size` is centred on `anchor`,
+ * kept on screen: its title bar stays reachable (a slice of it horizontally,
+ * all of its height vertically), even when the window is bigger than the
+ * viewport. The top-left corner wins over the far edge in that case.
+ */
+export function settledPosition(
+  anchor: { x: number; y: number },
+  size: { width: number; height: number },
+  viewport: { width: number; height: number },
+): { x: number; y: number } {
+  const x = Math.min(anchor.x - size.width / 2, viewport.width - MIN_WINDOW_WIDTH);
+  const y = Math.min(anchor.y - size.height / 2, viewport.height - TITLE_BAR_HEIGHT);
+  return { x: Math.max(0, x), y: Math.max(0, y) };
+}
+
+/**
  * `onChange` hears about every change to what the user arranged: a move, a
  * resize, a raise, a dock, a new or forgotten Slot. A Workspace saves on it.
  * Moves reach here without any redraw, so a redraw is not a signal for it.
@@ -273,6 +305,7 @@ export function createWindowManager(onChange: () => void = () => {}): WindowMana
           poppedOut: false,
           width: null,
           height: null,
+          anchor: { x: vw / 2 + offset, y: vh / 2 + offset },
         });
         onChange();
       }
@@ -309,6 +342,23 @@ export function createWindowManager(onChange: () => void = () => {}): WindowMana
     if (slot) {
       slot.x = x;
       slot.y = y;
+      slot.anchor = null;
+      onChange();
+    }
+  }
+
+  function settle(id: string, x: number, y: number, done: boolean): void {
+    const slot = slots.get(id);
+    if (slot === undefined || slot.anchor === null) {
+      return;
+    }
+    const moved = slot.x !== x || slot.y !== y;
+    slot.x = x;
+    slot.y = y;
+    if (done) {
+      slot.anchor = null;
+    }
+    if (moved || done) {
       onChange();
     }
   }
@@ -318,6 +368,7 @@ export function createWindowManager(onChange: () => void = () => {}): WindowMana
     if (slot) {
       slot.width = Math.max(MIN_WINDOW_WIDTH, width);
       slot.height = Math.max(MIN_WINDOW_HEIGHT, height);
+      slot.anchor = null;
       onChange();
     }
   }
@@ -362,6 +413,10 @@ export function createWindowManager(onChange: () => void = () => {}): WindowMana
       return;
     }
     layout = dockInto(layout, id, target);
+    const docked = slots.get(id);
+    if (docked !== undefined) {
+      docked.anchor = null;
+    }
     showTab(id);
     onChange();
   }
@@ -372,6 +427,7 @@ export function createWindowManager(onChange: () => void = () => {}): WindowMana
       return;
     }
     layout = removeTab(layout, id);
+    slot.anchor = null;
     if (at !== undefined) {
       slot.x = at.x;
       slot.y = at.y;
@@ -396,7 +452,7 @@ export function createWindowManager(onChange: () => void = () => {}): WindowMana
 
   function adopt(saved: Arrangement): void {
     for (const [id, slot] of Object.entries(saved.slots)) {
-      slots.set(id, { ...slot, present: false, poppedOut: false });
+      slots.set(id, { ...slot, present: false, poppedOut: false, anchor: null });
       zCounter = Math.max(zCounter, slot.zIndex);
     }
     let next = normalize(saved.layout);
@@ -413,6 +469,7 @@ export function createWindowManager(onChange: () => void = () => {}): WindowMana
     place,
     focus,
     move,
+    settle,
     resize,
     activeId,
     forget,
