@@ -66,6 +66,24 @@ describe("searchTools", () => {
     expect(result).toStrictEqual([{ id: "counter", name: "Counter" }]);
   });
 
+  it("matches capital letters in the name, with a word or a space", () => {
+    const list: ManifestEntry[] = [
+      { id: "x1", name: "Change File Type" },
+      { id: "other", name: "Other" },
+    ];
+    for (const q of ["Change", "change", "file", "File Type", "file type"]) {
+      expect(searchTools(q, list).map((e) => e.id)).toStrictEqual(["x1"]);
+    }
+  });
+
+  it("ranks a prefix match before a scattered match", () => {
+    const result = searchTools("file", [
+      { id: "a", name: "Fancy Idle Lane Editor" },
+      { id: "b", name: "File Tool" },
+    ]);
+    expect(result.map((e) => e.id)).toStrictEqual(["b", "a"]);
+  });
+
   it("returns an empty array when no entry matches", () => {
     expect(searchTools("xyz", entries)).toStrictEqual([]);
   });

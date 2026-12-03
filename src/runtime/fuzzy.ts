@@ -17,8 +17,8 @@ export function searchTools(query: string, entries: ManifestEntry[]): ManifestEn
 }
 
 function scoreEntry(query: string, entry: ManifestEntry): number | null {
-  const nameScore = matchScore(query, entry.name);
-  const idScore = matchScore(query, entry.id);
+  const nameScore = matchScore(query, entry.name.toLowerCase());
+  const idScore = matchScore(query, entry.id.toLowerCase());
   if (nameScore === null && idScore === null) {
     return null;
   }
