@@ -71,6 +71,24 @@ export function looksLikeAge(data: Uint8Array): boolean {
   return decodeStart(data, BINARY_MAGIC.length).startsWith(BINARY_MAGIC);
 }
 
+/**
+ * Whether `data` is valid UTF-8 with no control bytes except tab, LF and CR.
+ * Same rule as the Change File Type tool, copied because tools are separate bundles.
+ */
+export function looksLikeText(data: Uint8Array): boolean {
+  for (const b of data) {
+    if ((b < 32 && b !== 9 && b !== 10 && b !== 13) || b === 127) {
+      return false;
+    }
+  }
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(data);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function decodeStart(data: Uint8Array, length: number): string {
   return new TextDecoder().decode(data.subarray(0, length));
 }

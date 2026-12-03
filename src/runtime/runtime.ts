@@ -1,6 +1,7 @@
 import {
   collect,
   ui,
+  type CollectDeps,
   type ChildNode,
   type Node,
   type Ui,
@@ -263,7 +264,7 @@ function crashNotice(instance: ToolInstance, error: unknown, restart: () => void
 // `ui`; `collect` installs the collection context for the duration of the
 // declarator, so `ui.*` works here and throws anywhere else. Returning
 // onRender's result lets collect reject a Promise-returning (async) declarator.
-function collectInstance(instance: ToolInstance): WindowNode[] {
+function collectInstance(instance: ToolInstance, deps: CollectDeps): WindowNode[] {
   const instanceId = instance.info.instanceId;
   if (instance.state === "loading") {
     return [
@@ -282,7 +283,7 @@ function collectInstance(instance: ToolInstance): WindowNode[] {
   // Forward onRender's runtime value (declared `void`, widened to `unknown`)
   // so collect can still reject an accidentally-async declarator.
   const render: () => unknown = instance.onRender;
-  const windows = collect(() => render(), { pick: instance.api.dialog.pick });
+  const windows = collect(() => render(), { ...deps, pick: instance.api.dialog.pick });
   return windows.map((w) => {
     const originalId = w.id;
     w.id = scopeId(instanceId, originalId);
@@ -605,7 +606,14 @@ function build(): TestRuntime {
       windows = crashFrame(instance, pending.error);
     } else {
       try {
-        windows = collectInstance(instance);
+        windows = collectInstance(instance, {
+          notify: (message, intent) => {
+            toastCenter.show(instance.info.instanceId, message, {
+              intent,
+              duration: intent === "error" ? 6000 : undefined,
+            });
+          },
+        });
         instance.lastFailure = null;
       } catch (error) {
         // A throwing declarator crashes only this frame of this instance. The

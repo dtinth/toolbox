@@ -13,7 +13,7 @@ import { createAnimationLoop } from "./runtime/animation-loop.ts";
 import { fuzzyFilter, searchTools } from "./runtime/fuzzy.ts";
 import { shouldInterceptClick } from "./app/click.ts";
 import { runningManifestIds } from "./app/host.ts";
-import { computePaletteVisibility } from "./app/palette-visibility.ts";
+import { canClosePalette, paletteOpenAfterCountChange } from "./app/palette-visibility.ts";
 import { FilterableList } from "./app/filterable-list.tsx";
 import { DockLayer } from "./app/dock-layer.tsx";
 
@@ -456,10 +456,9 @@ export function Host({
   const [instances, setInstances] = useState<readonly ToolInstanceInfo[]>(() =>
     runtime.toolInstances(),
   );
-  const userDismissedRef = useRef(false);
   const paletteOpenRef = useRef(paletteOpen);
   paletteOpenRef.current = paletteOpen;
-  const lastInstancesLengthRef = useRef(instances.length);
+  const lastInstancesLengthRef = useRef<number | null>(null);
 
   useEffect(() => {
     const animation = createAnimationLoop(runtime);
@@ -474,10 +473,6 @@ export function Host({
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
         e.preventDefault();
-        if (runtime.isEmpty) {
-          return;
-        }
-        userDismissedRef.current = true;
         onPaletteOpenChange(!paletteOpenRef.current);
       }
     };
@@ -490,23 +485,22 @@ export function Host({
   }, [onPaletteOpenChange, runtime]);
 
   useEffect(() => {
-    const prev = lastInstancesLengthRef.current;
     const next = instances.length;
-    if (prev > 0 && next === 0) {
-      userDismissedRef.current = false;
-    }
+    const open = paletteOpenAfterCountChange(
+      paletteOpenRef.current,
+      lastInstancesLengthRef.current,
+      next,
+    );
     lastInstancesLengthRef.current = next;
-  }, [instances.length]);
+    if (open !== paletteOpenRef.current) {
+      onPaletteOpenChange(open);
+    }
+  }, [instances.length, onPaletteOpenChange]);
 
   const running = runningManifestIds(instances);
-  const visibility = computePaletteVisibility({
-    userToggledOpen: paletteOpen,
-    runningCount: instances.length,
-    userDismissed: userDismissedRef.current,
-  });
+  const canClose = canClosePalette(instances.length);
 
   const openPalette = () => {
-    userDismissedRef.current = true;
     onPaletteOpenChange(true);
   };
 
@@ -532,7 +526,7 @@ export function Host({
           runtime.resolveInput(id, v);
         }}
       />
-      {!visibility.isOpen && onSaveWorkspace !== undefined && instances.length > 0 ? (
+      {!paletteOpen && onSaveWorkspace !== undefined && instances.length > 0 ? (
         <button
           type="button"
           data-toolbox-chrome
@@ -553,7 +547,7 @@ export function Host({
           }}
         />
       ) : null}
-      {!visibility.isOpen ? (
+      {!paletteOpen ? (
         <button
           type="button"
           data-toolbox-chrome
@@ -566,16 +560,15 @@ export function Host({
         </button>
       ) : null}
       <Palette
-        open={visibility.isOpen}
-        canClose={visibility.canClose}
+        open={paletteOpen}
+        canClose={canClose}
         manifest={manifest}
         runningManifestIds={running}
         onLaunch={(id) => {
-          userDismissedRef.current = true;
           onLaunch(id);
+          onPaletteOpenChange(false);
         }}
         onClose={() => {
-          userDismissedRef.current = true;
           onPaletteOpenChange(false);
         }}
       />

@@ -7,6 +7,7 @@ import {
   generateIdentity,
   isArmored,
   looksLikeAge,
+  looksLikeText,
   toRecipient,
 } from "./age-crypto.ts";
 
@@ -78,6 +79,12 @@ describe("age-crypto", () => {
   it("rejects encrypt with no recipients and decrypt with no identities", async () => {
     await expect(encryptBytes([], bytes("x"))).rejects.toThrow(/recipient/iu);
     await expect(decryptBytes([], bytes("x"))).rejects.toThrow(/identit/iu);
+  });
+
+  it("tells text from other bytes", () => {
+    expect(looksLikeText(bytes("héllo\tworld\r\n"))).toBeTruthy();
+    expect(looksLikeText(new Uint8Array([97, 0]))).toBeFalsy();
+    expect(looksLikeText(new Uint8Array([195, 40]))).toBeFalsy();
   });
 
   it("names encrypted and decrypted files", () => {

@@ -159,7 +159,11 @@ describe("windowToPreact (pure window markup)", () => {
     };
     const el = windowToPreact(w, makeCtx(new Map()), inertDrag) as any;
     const titleBar = el.props.children[0];
-    expect(titleBar.props.children[1]).toBeTruthy();
+    const button = titleBar.props.children[1];
+    expect(button.props.type).toBe("button");
+    expect(button.props["aria-label"]).toBe("Close W");
+    // Touch screens get a wider hit area.
+    expect(button.props.class).toContain("pointer-coarse:w-10");
   });
 
   it("does not render a close button when onClose is undefined", () => {

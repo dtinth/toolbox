@@ -25,6 +25,8 @@ export type Node =
       resolve: (files: File[]) => void;
       // Clear the current selection (only when the tool wired `onClear`).
       clear?: () => void;
+      // Show a host toast (the file menu reports copy and paste results with it).
+      notify?: (message: string, intent: "info" | "error") => void;
     }
   | { kind: "spinner" }
   | {
@@ -121,6 +123,8 @@ export interface Ui {
 export interface CollectDeps {
   /** Bound `api.dialog.pick` for the instance, used to disambiguate candidates. */
   pick?: Dialog["pick"];
+  /** Show a toast for the instance, for host widgets that report a result. */
+  notify?: (message: string, intent: "info" | "error") => void;
 }
 
 interface Frame {
@@ -133,6 +137,7 @@ interface CollectState {
   subWindows: WindowNode[];
   currentMenu: MenuItemNode[] | null;
   pick?: Dialog["pick"];
+  notify?: (message: string, intent: "info" | "error") => void;
 }
 
 // The collection is synchronous and non-reentrant, so a single module-level
@@ -285,6 +290,7 @@ export const ui: Ui = {
     const onFile = opts.onFile;
     const onClear = opts.onClear;
     const pick = state.pick;
+    const notify = state.notify;
     top(state).children.push({
       kind: "file",
       file,
@@ -293,6 +299,7 @@ export const ui: Ui = {
       readOnly: opts.readOnly,
       // Only expose a clear action when the tool can act on it.
       clear: onClear,
+      notify,
       // Deliver one File to the tool. A single candidate is delivered
       // synchronously; more than one is disambiguated via the quick pick.
       // (No-op when readOnly / no onFile — the renderer also disables intake.)
@@ -333,6 +340,7 @@ export function collect(declarator: (ui: Ui) => unknown, deps: CollectDeps = {})
     subWindows: [],
     currentMenu: null,
     pick: deps.pick,
+    notify: deps.notify,
   };
   active = state;
   try {
