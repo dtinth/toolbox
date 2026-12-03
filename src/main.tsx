@@ -59,8 +59,7 @@ async function bootstrap() {
         const mod = await loadToolModule(id);
         runtime.initializeTool(instance.instanceId, mod.default);
       } catch (error) {
-        console.error(`Failed to load tool ${id}:`, error);
-        runtime.closeTool(instance.instanceId);
+        runtime.moduleFailed(instance.instanceId, error);
       }
     })();
   }

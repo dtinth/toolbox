@@ -47,6 +47,11 @@
       "id": "crash-test",
       "name": "Crash test",
       "description": "Throws on demand, to try the Crash notice."
+    },
+    {
+      "id": "crash-test-init",
+      "name": "Crash test (init)",
+      "description": "Throws while starting, to try a tool that never got set up."
     }
   ]
 }

@@ -1446,4 +1446,29 @@ describe("runtime", () => {
       }
     });
   });
+  describe("a tool whose module fails to load (issue #37)", () => {
+    it("closes the tool and raises an error toast naming it, with the message", () => {
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const runtime = createTestRuntime();
+        const info = runtime.launchTool({ manifestId: "x", name: "Far away" });
+        runtime.moduleFailed(info.instanceId, new Error("Failed to fetch"));
+        expect(runtime.toolInstances()).toHaveLength(0);
+        const toasts = runtime.toasts();
+        expect(toasts).toHaveLength(1);
+        expect(toasts[0].intent).toBe("error");
+        expect(toasts[0].message).toContain("Far away");
+        expect(toasts[0].message).toContain("Failed to fetch");
+        expect(spy).toHaveBeenCalledTimes(1);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("does nothing for a tool that is already gone", () => {
+      const runtime = createTestRuntime();
+      runtime.moduleFailed("nope", new Error("x"));
+      expect(runtime.toasts()).toHaveLength(0);
+    });
+  });
 });

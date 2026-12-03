@@ -95,6 +95,11 @@ export interface Runtime {
     loader?: (api: Api) => void;
   }) => ToolInstanceInfo;
   initializeTool: (instanceId: string, loader: (api: Api) => void) => void;
+  /**
+   * The tool's module could not be loaded (a network error, say), so it never
+   * had an `init` to run. Closes the tool and says so in an error toast naming it.
+   */
+  moduleFailed: (instanceId: string, error: unknown) => void;
   isLoading: (instanceId: string) => boolean;
   closeTool: (instanceId: string) => void;
   toolInstances: () => readonly ToolInstanceInfo[];
@@ -701,6 +706,20 @@ function build(): TestRuntime {
     },
     launchTool,
     initializeTool,
+    moduleFailed(instanceId, error) {
+      const instance = instances.get(instanceId);
+      if (!instance) {
+        return;
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`Failed to load tool "${instance.info.name}":`, error);
+      closeTool(instanceId);
+      // Not tied to the closed tool, so closing it does not take the toast along.
+      toastCenter.show("__host__", `Could not load ${instance.info.name}: ${message}`, {
+        intent: "error",
+        duration: 6000,
+      });
+    },
     isLoading: (instanceId: string) => instances.get(instanceId)?.state === "loading",
     closeTool,
     toolInstances: () => instanceOrder.map((id) => instances.get(id)!.info),
