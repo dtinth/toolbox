@@ -1612,3 +1612,321 @@ describe("runtime", () => {
     });
   });
 });
+
+const quiet = () => vi.spyOn(console, "error").mockImplementation(() => {});
+
+function crashViaTick(t: { apis: Api[]; runtime: { tick: () => void } }) {
+  t.apis[0].tick(() => {
+    throw new Error("tick gone bad");
+  });
+  t.runtime.tick();
+}
+
+describe("restarting a crashed tool (issue #43)", () => {
+  // A tool whose init can be made to throw, that stores everything the runtime
+  // must drop on a restart: a tick subscriber, a toast, a pending dialog.
+  function restartSetup() {
+    const spy = quiet();
+    const runtime = createTestRuntime();
+    const apis: Api[] = [];
+    let initThrows: string | null = null;
+    let ticks = 0;
+    let renders = 0;
+    const info = runtime.launchTool({
+      manifestId: "r",
+      name: "Restarty",
+      loader: (api) => {
+        apis.push(api);
+        if (initThrows !== null) {
+          throw new Error(initThrows);
+        }
+        api.tick(() => {
+          ticks++;
+        });
+        api.onRender = () => {
+          renders++;
+          api.ui.label(`run ${apis.length}`);
+        };
+      },
+    });
+    const other = runtime.launchTool({
+      manifestId: "o",
+      name: "Other",
+      loader: (api) => {
+        api.onRender = () => {
+          api.ui.label("other fine");
+        };
+      },
+    });
+    const restart = () => {
+      runtime.render();
+      const w = mainOf(runtime, info.instanceId)!;
+      const button = w.children.find((c) => c.kind === "button" && c.label === "Restart");
+      if (!button || button.kind !== "button") {
+        throw new Error("no Restart button");
+      }
+      button.onClick!();
+    };
+    return {
+      runtime,
+      info,
+      other,
+      apis,
+      spy,
+      restart,
+      setInitThrows: (m: string | null) => {
+        initThrows = m;
+      },
+      ticks: () => ticks,
+      renders: () => renders,
+    };
+  }
+
+  it("shows a Restart button and a copyable message in the notice", () => {
+    const t = restartSetup();
+    try {
+      crashViaTick(t);
+      t.runtime.render();
+      const w = mainOf(t.runtime, t.info.instanceId)!;
+      expect(w.children.some((c) => c.kind === "button" && c.label === "Restart")).toBeTruthy();
+      expect(w.children).toContainEqual({ kind: "copyableText", text: "tick gone bad" });
+    } finally {
+      t.spy.mockRestore();
+    }
+  });
+
+  it("runs init again for the same instance and brings the real windows back", () => {
+    const t = restartSetup();
+    try {
+      t.runtime.render();
+      const slotBefore = t.runtime.slots.get(`${t.info.instanceId}::__main__`);
+      crashViaTick(t);
+      t.restart();
+      t.runtime.render();
+      expect(t.apis).toHaveLength(2);
+      expect(t.runtime.toolInstances().map((i) => i.instanceId)).toContain(t.info.instanceId);
+      expect(strings(mainOf(t.runtime, t.info.instanceId)!.children)).toContain("run 2");
+      expect(t.runtime.slots.get(`${t.info.instanceId}::__main__`)).toBe(slotBefore);
+    } finally {
+      t.spy.mockRestore();
+    }
+  });
+
+  it("keeps the docked place in the Layout", () => {
+    const t = restartSetup();
+    try {
+      t.runtime.setDockingEnabled(true);
+      t.runtime.render();
+      const id = `${t.info.instanceId}::__main__`;
+      t.runtime.dockWindow(id, { kind: "edge", side: "left" });
+      expect(t.runtime.layout).not.toBeNull();
+      const layout = t.runtime.layout;
+      crashViaTick(t);
+      t.restart();
+      t.runtime.render();
+      expect(t.runtime.layout).toStrictEqual(layout);
+    } finally {
+      t.spy.mockRestore();
+    }
+  });
+
+  it("drops the old tick subscribers, toasts, pending dialogs and onRender", async () => {
+    const t = restartSetup();
+    try {
+      t.runtime.render();
+      t.apis[0].toast.show("old toast", { loading: true });
+      const pick = t.apis[0].dialog.pick([{ label: "a" }]);
+      t.runtime.tick();
+      expect(t.ticks()).toBe(1);
+      crashViaTick(t);
+      t.setInitThrows("second init throws");
+      t.restart();
+      expect(t.runtime.toasts()).toHaveLength(0);
+      expect(t.runtime.pendingPicks()).toHaveLength(0);
+      await expect(pick).resolves.toBeUndefined();
+      t.runtime.tick();
+      expect(t.ticks()).toBe(1);
+      expect(t.runtime.hasTickSubscribers()).toBeFalsy();
+    } finally {
+      t.spy.mockRestore();
+    }
+  });
+
+  it("shows the notice again with the new error when init throws again, and restarts any number of times", () => {
+    const t = restartSetup();
+    try {
+      crashViaTick(t);
+      t.setInitThrows("second");
+      t.restart();
+      t.runtime.render();
+      expect(strings(mainOf(t.runtime, t.info.instanceId)!.children)).toContain("second");
+      t.setInitThrows("third");
+      t.restart();
+      t.runtime.render();
+      expect(strings(mainOf(t.runtime, t.info.instanceId)!.children)).toContain("third");
+      t.setInitThrows(null);
+      t.restart();
+      t.runtime.render();
+      expect(strings(mainOf(t.runtime, t.info.instanceId)!.children)).toContain("run 4");
+    } finally {
+      t.spy.mockRestore();
+    }
+  });
+
+  it("logs the new error even if its message equals the previous one", () => {
+    const t = restartSetup();
+    try {
+      crashViaTick(t);
+      t.runtime.render();
+      t.spy.mockClear();
+      t.setInitThrows("tick gone bad");
+      t.restart();
+      t.runtime.render();
+      expect(t.spy).toHaveBeenCalledTimes(1);
+    } finally {
+      t.spy.mockRestore();
+    }
+  });
+
+  it("leaves other tools alone", () => {
+    const t = restartSetup();
+    try {
+      t.runtime.render();
+      crashViaTick(t);
+      t.restart();
+      t.runtime.render();
+      expect(strings(mainOf(t.runtime, t.other.instanceId)!.children)).toContain("other fine");
+    } finally {
+      t.spy.mockRestore();
+    }
+  });
+
+  it("restarts a tool whose initializeTool loader threw, with the same loader", () => {
+    const spy = quiet();
+    try {
+      const runtime = createTestRuntime();
+      const info = runtime.launchTool({ manifestId: "x", name: "Late" });
+      let attempt = 0;
+      runtime.initializeTool(info.instanceId, (api) => {
+        attempt++;
+        if (attempt === 1) {
+          throw new Error("first try");
+        }
+        api.onRender = () => {
+          api.ui.label("recovered");
+        };
+      });
+      runtime.render();
+      const button = mainOf(runtime, info.instanceId)!.children.find((c) => c.kind === "button");
+      if (!button || button.kind !== "button") {
+        throw new Error("no button");
+      }
+      button.onClick!();
+      runtime.render();
+      expect(strings(mainOf(runtime, info.instanceId)!.children)).toContain("recovered");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  describe("the old Api goes inert", () => {
+    it("requestUpdate, tick, toast, dialog, withProgress and dispose do nothing to the new run", async () => {
+      const t = restartSetup();
+      try {
+        t.runtime.render();
+        crashViaTick(t);
+        t.restart();
+        t.runtime.render();
+        const old = t.apis[0];
+        const before = t.renders();
+        const updates = t.runtime.updateCount;
+        old.requestUpdate();
+        t.runtime.render();
+        expect(t.renders()).toBe(before);
+        expect(t.runtime.updateCount).toBe(updates);
+
+        const ticksBefore = t.ticks();
+        const unsub = old.tick(() => {
+          throw new Error("zombie tick");
+        });
+        t.runtime.tick();
+        expect(t.ticks()).toBe(ticksBefore + 1);
+        t.runtime.render();
+        expect(strings(mainOf(t.runtime, t.info.instanceId)!.children)).toContain("run 2");
+        expect(() => {
+          unsub();
+        }).not.toThrow();
+
+        const handle = old.toast.show("zombie");
+        expect(() => {
+          handle.update({ message: "x" });
+          handle.dismiss();
+        }).not.toThrow();
+        expect(t.runtime.toasts()).toHaveLength(0);
+
+        await expect(old.dialog.pick([{ label: "a" }])).resolves.toBeUndefined();
+        await expect(old.dialog.input()).resolves.toBeUndefined();
+        expect(t.runtime.pendingPicks()).toHaveLength(0);
+        expect(t.runtime.pendingInputs()).toHaveLength(0);
+
+        await expect(
+          old.withProgress({ title: "t" }, (p) => {
+            p.report({ message: "m", increment: 5 });
+            return Promise.resolve(42);
+          }),
+        ).resolves.toBe(42);
+        expect(t.runtime.toasts()).toHaveLength(0);
+
+        old.onRender = () => {
+          old.ui.label("hijack");
+        };
+        old.dispose();
+        t.runtime.render();
+        expect(t.runtime.toolInstances().map((i) => i.instanceId)).toContain(t.info.instanceId);
+        expect(strings(mainOf(t.runtime, t.info.instanceId)!.children)).toContain("run 2");
+      } finally {
+        t.spy.mockRestore();
+      }
+    });
+
+    it("an unsubscribe from the old run cannot remove a subscriber of the new run", () => {
+      const spy = quiet();
+      try {
+        const runtime = createTestRuntime();
+        let count = 0;
+        const shared = () => {
+          count++;
+        };
+        const unsubs: (() => void)[] = [];
+        let fail = false;
+        const info = runtime.launchTool({
+          manifestId: "s",
+          name: "Shared",
+          loader: (api) => {
+            unsubs.push(api.tick(shared));
+            if (fail) {
+              return;
+            }
+            api.tick(() => {
+              throw new Error("go");
+            });
+          },
+        });
+        runtime.tick();
+        runtime.render();
+        const button = mainOf(runtime, info.instanceId)!.children.find((c) => c.kind === "button");
+        fail = true;
+        if (!button || button.kind !== "button") {
+          throw new Error("no button");
+        }
+        button.onClick!();
+        unsubs[0]();
+        const before = count;
+        runtime.tick();
+        expect(count).toBe(before + 1);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+  });
+});
