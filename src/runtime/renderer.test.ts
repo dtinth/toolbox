@@ -10,8 +10,14 @@ import {
 import { type WindowNode, type ChildNode } from "./collector.ts";
 import { type Slot } from "./runtime.ts";
 import { Fragment, h, type VNode } from "preact";
+import { fileBoxVNode } from "./renderer/file-input.tsx";
+import { type FileNode } from "./renderer/file-actions.ts";
 
 const noop = () => {};
+
+// The file box with its menu closed, for reading the box's own handlers.
+const renderFileBox = (node: FileNode) =>
+  fileBoxVNode(node, { open: false, setOpen: noop, boxRef: { current: null } });
 const buttonOnClick = () => {};
 
 // Build a RenderContext + an inert drag (containerRef/handler) for testing the
@@ -210,26 +216,6 @@ const collectText = (n: any): string => {
   return collectText(n.props?.children);
 };
 
-// Find the first vnode matching pred (depth-first).
-const findVNode = (n: any, pred: (x: any) => boolean): any => {
-  if (n === null || n === undefined || typeof n !== "object") {
-    return null;
-  }
-  if (Array.isArray(n)) {
-    for (const c of n) {
-      const r = findVNode(c, pred);
-      if (r !== null) {
-        return r;
-      }
-    }
-    return null;
-  }
-  if (pred(n)) {
-    return n;
-  }
-  return findVNode(n.props?.children, pred);
-};
-
 describe("renderNode (pure node renderer)", () => {
   it("renders a label as a div with the text content", () => {
     const el = renderNode({ kind: "label", text: "Hello world" }, noChild) as any;
@@ -318,10 +304,12 @@ describe("renderNode (pure node renderer)", () => {
   });
 
   it("renders a focusable empty file box with the placeholder label", () => {
-    const el = renderNode(
-      { kind: "file", file: null, label: "Drop a blob", resolve: () => {} },
-      noChild,
-    ) as any;
+    const el = renderFileBox({
+      kind: "file",
+      file: null,
+      label: "Drop a blob",
+      resolve: () => {},
+    }) as any;
     expect(el.type).toBe("div");
     expect(el.props.tabindex).toBe(0);
     expect(el.props["data-toolbox-file"]).toBe("");
@@ -330,7 +318,7 @@ describe("renderNode (pure node renderer)", () => {
 
   it("renders file metadata (name, type, size) when a file is present", () => {
     const file = new File(["abcde"], "note.txt", { type: "text/plain" });
-    const el = renderNode({ kind: "file", file, resolve: () => {} }, noChild) as any;
+    const el = renderFileBox({ kind: "file", file, resolve: () => {} }) as any;
     const text = collectText(el);
     expect(text).toContain("note.txt");
     expect(text).toContain("text/plain · 5 B");
@@ -338,7 +326,7 @@ describe("renderNode (pure node renderer)", () => {
 
   it("makes the whole box the drag-out handle when a file is present", () => {
     const file = new File(["abcde"], "note.txt", { type: "text/plain" });
-    const el = renderNode({ kind: "file", file, resolve: () => {} }, noChild) as any;
+    const el = renderFileBox({ kind: "file", file, resolve: () => {} }) as any;
     // The box itself is draggable and carries the drag-out handlers (not just a
     // tiny icon) — easier to grab, and select-none stops touch text-selection.
     expect(el.props.draggable).toBeTruthy();
@@ -348,7 +336,7 @@ describe("renderNode (pure node renderer)", () => {
   });
 
   it("does not make an empty file box draggable", () => {
-    const el = renderNode({ kind: "file", file: null, resolve: () => {} }, noChild) as any;
+    const el = renderFileBox({ kind: "file", file: null, resolve: () => {} }) as any;
     expect(el.props.draggable).toBeFalsy();
   });
 
@@ -356,7 +344,7 @@ describe("renderNode (pure node renderer)", () => {
     const file = new File(["secret ciphertext"], "out.txt", { type: "text/plain" });
     // Rendering kicks off the async pre-read of the contents; let it settle so
     // dragstart (which can't await) can read them back synchronously.
-    const el = renderNode({ kind: "file", file, resolve: () => {} }, noChild) as any;
+    const el = renderFileBox({ kind: "file", file, resolve: () => {} }) as any;
     await file.text();
     await Promise.resolve();
     const data: Record<string, string> = {};
@@ -374,21 +362,18 @@ describe("renderNode (pure node renderer)", () => {
 
   it("delivers the original file (not synthesized text) on an in-app box drop", () => {
     const file = new File(["abcde"], "note.txt", { type: "text/plain" });
-    const source = renderNode({ kind: "file", file, resolve: () => {} }, noChild) as any;
+    const source = renderFileBox({ kind: "file", file, resolve: () => {} }) as any;
     // Start an in-app drag of the source box, then drop onto a target box. The
     // drag carries text/plain, but the target must still receive the exact File.
     source.props.onDragStart({ dataTransfer: { setData: () => {} } });
     const delivered: File[][] = [];
-    const target = renderNode(
-      {
-        kind: "file",
-        file: null,
-        resolve: (files) => {
-          delivered.push(files);
-        },
+    const target = renderFileBox({
+      kind: "file",
+      file: null,
+      resolve: (files) => {
+        delivered.push(files);
       },
-      noChild,
-    ) as any;
+    }) as any;
     target.props.onDrop({
       preventDefault: () => {},
       currentTarget: { classList: { toggle: () => {} } },
@@ -400,16 +385,13 @@ describe("renderNode (pure node renderer)", () => {
 
   it("delivers dropped files through resolve and prevents default", () => {
     const delivered: File[][] = [];
-    const el = renderNode(
-      {
-        kind: "file",
-        file: null,
-        resolve: (files) => {
-          delivered.push(files);
-        },
+    const el = renderFileBox({
+      kind: "file",
+      file: null,
+      resolve: (files) => {
+        delivered.push(files);
       },
-      noChild,
-    ) as any;
+    }) as any;
     const file = new File(["y"], "y.png", { type: "image/png" });
     let prevented = false;
     el.props.onDrop({
@@ -424,7 +406,7 @@ describe("renderNode (pure node renderer)", () => {
   });
 
   it("allows drop by preventing default on dragover", () => {
-    const el = renderNode({ kind: "file", file: null, resolve: () => {} }, noChild) as any;
+    const el = renderFileBox({ kind: "file", file: null, resolve: () => {} }) as any;
     let prevented = false;
     el.props.onDragOver({
       preventDefault: () => {
@@ -437,16 +419,13 @@ describe("renderNode (pure node renderer)", () => {
 
   it("delivers pasted clipboard data through resolve (focus-scoped paste)", () => {
     const delivered: File[][] = [];
-    const el = renderNode(
-      {
-        kind: "file",
-        file: null,
-        resolve: (files) => {
-          delivered.push(files);
-        },
+    const el = renderFileBox({
+      kind: "file",
+      file: null,
+      resolve: (files) => {
+        delivered.push(files);
       },
-      noChild,
-    ) as any;
+    }) as any;
     const file = new File(["z"], "z.png", { type: "image/png" });
     let prevented = false;
     el.props.onPaste({
@@ -459,12 +438,10 @@ describe("renderNode (pure node renderer)", () => {
     expect(delivered[0]).toStrictEqual([file]);
   });
 
-  it("mounts a … menu component (portaled popover; rendered/positioned in the browser)", () => {
+  it("renders the file box as a component, which owns the command menu state", () => {
     const el = renderNode({ kind: "file", file: null, resolve: () => {} }, noChild) as any;
-    // The menu is a component (FileMenu) so it can use hooks + floating-ui +
-    // a portal; its actions are verified end-to-end in the browser, not here.
-    const component = findVNode(el, (n) => typeof n.type === "function");
-    expect(component).toBeTruthy();
+    // The menu opens and closes in the browser; DOM tests cover it (host.test.tsx).
+    expect(el.type).toBeTypeOf("function");
   });
 });
 

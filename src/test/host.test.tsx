@@ -64,12 +64,43 @@ const stubClipboard = (write: () => Promise<void>) => {
     value: vi.fn<() => void>(),
   });
 };
+const option = (name: string) =>
+  [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+    (o) => o.textContent === name,
+  );
 const copy = async (m: Mounted) => {
   await m.click(m.getByRole("button", "File options"));
-  const item = [...document.querySelectorAll<HTMLElement>("button")].find(
-    (b) => b.textContent === "Copy to clipboard",
-  )!;
-  await m.click(item);
+  await m.click(option("Copy to clipboard")!);
+};
+
+// An editable box that keeps the file it is given (or none).
+const editable =
+  (initial: File | null, got: File[]): ToolInit =>
+  (api) => {
+    let file = initial;
+    api.onRender = () => {
+      api.ui.file(file, {
+        onFile: (f) => {
+          got.push(f);
+          file = f;
+          api.requestUpdate();
+        },
+        onClear: () => {
+          file = null;
+          api.requestUpdate();
+        },
+      });
+    };
+  };
+const key = (el: Element, k: string) =>
+  el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+const search = () => document.querySelector<HTMLInputElement>('[role="combobox"]')!;
+const selected = () => document.querySelector('[role="option"][aria-selected="true"]')?.textContent;
+const box = () => document.querySelector<HTMLElement>("[data-toolbox-file]")!;
+const setNavigator = (props: Record<string, unknown>) => {
+  for (const [name, value] of Object.entries(props)) {
+    Object.defineProperty(globalThis.navigator, name, { configurable: true, value });
+  }
 };
 
 describe("Host in a DOM", () => {
@@ -276,6 +307,142 @@ describe("Host in a DOM", () => {
       await copy(mounted);
       expect(mounted.getByText("Could not copy: Document is not focused.")).toBeTruthy();
       expect(mounted.queryByText("Copied to clipboard")).toBeNull();
+    });
+  });
+
+  describe("file command menu", () => {
+    it("opens when the box holds a file is clicked, and lists the actions", async () => {
+      mounted = mount({ tools: { note } });
+      await mounted.launch("note");
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      await mounted.click(box());
+      expect(document.querySelector('[role="dialog"]')).toBeTruthy();
+      expect(document.activeElement).toBe(search());
+      expect(option("Download")).toBeTruthy();
+      expect(option("Choose file…")).toBeUndefined();
+    });
+
+    it("opens with Enter on a focused read-only box, and stays closed for an empty one", async () => {
+      mounted = mount({ tools: { note } });
+      await mounted.launch("note");
+      expect(box().getAttribute("tabindex")).toBe("0");
+      key(box(), "Enter");
+      await mounted.settle();
+      expect(document.querySelector('[role="dialog"]')).toBeTruthy();
+      mounted.unmount();
+
+      mounted = mount({ tools: { empty: editable(null, []) } });
+      await mounted.launch("empty");
+      await mounted.click(box());
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      await mounted.click(mounted.getByRole("button", "File options"));
+      expect(option("Choose file…")).toBeTruthy();
+    });
+
+    it("filters by typing and runs the top action with Enter", async () => {
+      stubClipboard(() => Promise.resolve());
+      mounted = mount({ tools: { note } });
+      await mounted.launch("note");
+      await mounted.click(box());
+      await mounted.type(search(), "copy");
+      expect(
+        [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent),
+      ).toStrictEqual(["Copy to clipboard"]);
+      key(search(), "Enter");
+      await mounted.settle();
+      expect(mounted.getByText("Copied to clipboard")).toBeTruthy();
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+    });
+
+    it("moves the highlight with the arrow keys", async () => {
+      mounted = mount({ tools: { note } });
+      await mounted.launch("note");
+      await mounted.click(box());
+      expect(selected()).toBe("Open in new tab");
+      key(search(), "ArrowDown");
+      await mounted.settle();
+      expect(selected()).toBe("Copy to clipboard");
+      key(search(), "ArrowUp");
+      await mounted.settle();
+      expect(selected()).toBe("Open in new tab");
+    });
+
+    it("closes on Escape and gives focus back to the box", async () => {
+      mounted = mount({ tools: { note } });
+      await mounted.launch("note");
+      await mounted.click(box());
+      key(search(), "Escape");
+      await mounted.settle();
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      expect(document.activeElement).toBe(box());
+    });
+
+    it("closes when the user presses outside", async () => {
+      mounted = mount({ tools: { note } });
+      await mounted.launch("note");
+      await mounted.click(box());
+      document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      await mounted.settle();
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+    });
+
+    it("shows Share only when canShare says yes, and shares the file", async () => {
+      mounted = mount({ tools: { note } });
+      await mounted.launch("note");
+      setNavigator({ canShare: undefined, share: undefined });
+      await mounted.click(box());
+      expect(option("Share…")).toBeUndefined();
+      key(search(), "Escape");
+      await mounted.settle();
+
+      const share = vi.fn<(data: ShareData) => Promise<void>>(() => Promise.resolve());
+      setNavigator({ canShare: () => true, share });
+      await mounted.click(box());
+      await mounted.click(option("Share…")!);
+      expect(share).toHaveBeenCalledTimes(1);
+      const data = share.mock.calls[0][0];
+      expect(data.title).toBe("note.txt");
+      expect(data.files?.[0].name).toBe("note.txt");
+    });
+
+    it("shows a toast when sharing fails, but not when the user cancels", async () => {
+      const share = vi.fn<(data: ShareData) => Promise<void>>();
+      setNavigator({ canShare: () => true, share });
+      mounted = mount({ tools: { note } });
+      await mounted.launch("note");
+
+      share.mockRejectedValueOnce(new DOMException("cancelled", "AbortError"));
+      await mounted.click(box());
+      await mounted.click(option("Share…")!);
+      expect(mounted.queryByText("Could not share")).toBeNull();
+
+      share.mockRejectedValueOnce(new Error("not allowed"));
+      await mounted.click(box());
+      await mounted.click(option("Share…")!);
+      expect(mounted.getByText("Could not share: not allowed")).toBeTruthy();
+    });
+
+    it("gives a paste in the open menu to an editable box, then closes", async () => {
+      const got: File[] = [];
+      mounted = mount({ tools: { box: editable(new File(["old"], "old.txt"), got) } });
+      await mounted.launch("box");
+      await mounted.click(box());
+      const data = new DataTransfer();
+      data.items.add(new File(["fresh"], "new.txt", { type: "text/plain" }));
+      const paste = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(paste, "clipboardData", { value: data });
+      search().dispatchEvent(paste);
+      await mounted.settle();
+      expect(got.map((f) => f.name)).toStrictEqual(["new.txt"]);
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+    });
+
+    it("runs Clear from the menu", async () => {
+      mounted = mount({ tools: { box: editable(new File(["old"], "old.txt"), []) } });
+      await mounted.launch("box");
+      await mounted.click(box());
+      await mounted.click(option("Clear")!);
+      expect(mounted.queryByText("old.txt")).toBeNull();
     });
   });
 });
