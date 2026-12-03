@@ -112,3 +112,13 @@ have yet.
 
 Each tool surfaces a small, well-defined runtime addition. The full
 API isn't designed up front; it emerges.
+
+## Which test to write
+
+- A runtime test (`createTestRuntime`, see `runtime.test.ts`) when the answer is
+  in the collector nodes or the vnodes. It is faster and points nearer the cause.
+- A DOM test (`src/test/mount.tsx`, simulated DOM) when the answer is only in the
+  real DOM: the host's per-instance roots, a Crash notice, a Custom widget
+  boundary, a click reaching a tool, a Workspace coming back.
+- A hand check in a real browser for anything about layout, position, docking by
+  drag, popups, focus or the OS clipboard. The simulated DOM has no layout.

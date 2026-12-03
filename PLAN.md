@@ -62,8 +62,12 @@ styling.
 **Tooling**
 
 - `vp dev` and `pnpm dev:tools` are two commands to run side by side.
-- No test mounts the host into a DOM. `renderer.test.ts` checks vnodes, and
-  nothing checks the real DOM that Preact makes.
+- `src/test/host.test.tsx` mounts the real `Host` over a real runtime into a
+  simulated DOM (happy-dom) and clicks through it: launch and click, the Crash
+  notice and Restart, a Custom widget that throws on a signal repaint, one
+  frame failing to mount, a Workspace saved and restored, and the Counter tool.
+  Still needs a real browser: layout and positions, docking by drag, popups and
+  pop-out, focus rings, and the OS clipboard. A simulated DOM has no layout.
 
 ## How to work here
 
