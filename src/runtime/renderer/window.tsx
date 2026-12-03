@@ -150,6 +150,12 @@ function popOutFrom(w: WindowNode, ctx: RenderContext, el: HTMLElement | null): 
   });
 }
 
+// Title bar buttons (pop out, close). Fine pointer: 24px wide, the bar is 36px
+// tall. Coarse pointer (touch): 40px wide and the full bar height, because the
+// bar height is fixed (see TITLE_BAR_HEIGHT) and clips anything taller.
+const CHROME_BUTTON =
+  "flex h-full w-6 shrink-0 items-center justify-center text-sm leading-none text-toolbox-muted hover:text-toolbox-accent-yellow pointer-coarse:w-10 pointer-coarse:text-lg";
+
 // A floating window. The interaction (drag/resize/focus, and later pop-out)
 // lives here as a component so it has a real lifecycle + a container ref; the
 // pure markup is built by windowToPreact (kept separate and unit-testable).
@@ -194,7 +200,7 @@ export function windowToPreact(w: WindowNode, ctx: RenderContext, chrome: Window
         "button",
         {
           type: "button",
-          class: "text-toolbox-muted hover:text-toolbox-accent-yellow text-sm leading-none px-1",
+          class: CHROME_BUTTON,
           "aria-label": `Pop out ${w.title || w.id}`,
           title: "Pop out into its own window",
           onClick: () => {
@@ -210,7 +216,9 @@ export function windowToPreact(w: WindowNode, ctx: RenderContext, chrome: Window
       h(
         "button",
         {
-          class: "text-toolbox-muted hover:text-toolbox-accent-yellow text-sm leading-none px-1",
+          type: "button",
+          class: CHROME_BUTTON,
+          "aria-label": `Close ${w.title || w.id}`,
           onClick: w.onClose,
         },
         "×",
