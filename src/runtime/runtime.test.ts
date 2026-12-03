@@ -1739,13 +1739,14 @@ describe("restarting a crashed tool (issue #43)", () => {
       t.runtime.tick();
       expect(t.ticks()).toBe(1);
       crashViaTick(t);
+      const ticksAtCrash = t.ticks();
       t.setInitThrows("second init throws");
       t.restart();
       expect(t.runtime.toasts()).toHaveLength(0);
       expect(t.runtime.pendingPicks()).toHaveLength(0);
       await expect(pick).resolves.toBeUndefined();
       t.runtime.tick();
-      expect(t.ticks()).toBe(1);
+      expect(t.ticks()).toBe(ticksAtCrash);
       expect(t.runtime.hasTickSubscribers()).toBeFalsy();
     } finally {
       t.spy.mockRestore();
