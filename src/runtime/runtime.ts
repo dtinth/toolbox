@@ -384,6 +384,9 @@ function build(): TestRuntime {
       },
       tick(cb: () => void) {
         instance.tickSubscribers.add(cb);
+        // Hosts start the animation loop from a notify; without one, a tick
+        // subscribed after init would sit idle until something else redrew.
+        notify();
         return () => {
           instance.tickSubscribers.delete(cb);
         };

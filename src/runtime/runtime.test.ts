@@ -299,6 +299,23 @@ describe("runtime", () => {
     expect(ticks).toBe(2);
   });
 
+  it("api.tick after init notifies runtime subscribers (issue #39)", async () => {
+    const runtime = createTestRuntime();
+    let api!: Api;
+    runtime.loadTool((a) => {
+      api = a;
+      a.onRender = () => {};
+    });
+    await Promise.resolve();
+    let notified = 0;
+    runtime.subscribe(() => {
+      notified++;
+    });
+    api.tick(() => {});
+    await Promise.resolve();
+    expect(notified).toBeGreaterThan(0);
+  });
+
   it("api.tick returns an unsubscribe function", () => {
     const runtime = createTestRuntime();
     let ticks = 0;
