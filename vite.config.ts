@@ -118,11 +118,6 @@ export default defineConfig({
       "vitest/no-conditional-in-test": "off",
       "vitest/prefer-describe-function-title": "off",
       "vitest/prefer-lowercase-title": "off",
-      "vitest/padding-around-all": "off", // blank-line placement around expect/describe/hook statements is pure formatting
-      "vitest/padding-around-expect-groups": "off", // ditto
-      "vitest/padding-around-describe-blocks": "off", // ditto
-      "vitest/padding-around-before-each-blocks": "off", // ditto
-      "vitest/padding-around-after-each-blocks": "off", // ditto
 
       // Directly contradicts this project's `vite-plus/prefer-vite-plus-imports`
       // rule: test globals come from "vite-plus/test", not "vitest". Its
