@@ -49,6 +49,11 @@
       "description": "Encrypt and decrypt blobs with age (X25519 keys, passkey-protected)."
     },
     {
+      "id": "tailcat",
+      "name": "Tailcat (experimental)",
+      "description": "Send and receive files or text with Tailcat, end-to-end encrypted over public relays."
+    },
+    {
       "id": "crash-test",
       "name": "Crash test",
       "description": "Throws on demand, to try the Crash notice."
