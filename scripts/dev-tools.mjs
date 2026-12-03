@@ -47,7 +47,11 @@ const server = await createServer({
 await server.listen();
 console.log("Tools dev server running. Press Ctrl+C to stop.");
 
-process.on("SIGINT", async () => {
+async function shutdown() {
   await server.close();
   process.exit(0);
+}
+
+process.on("SIGINT", () => {
+  void shutdown();
 });
