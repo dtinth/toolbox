@@ -80,6 +80,42 @@ describe("windowToPreact (pure window markup)", () => {
     expect(el.props.style.height).toBeUndefined();
   });
 
+  it("caps a floating window at the viewport, keeping the stored size", () => {
+    const w: WindowNode = {
+      kind: "window",
+      id: "w",
+      title: "W",
+      children: [],
+      menus: [],
+      width: 420,
+    };
+    for (const slot of [slotAt(), slotAt({ width: 900, height: 900 })]) {
+      const el = windowToPreact(w, makeCtx(new Map([["w", slot]])), inertDrag) as any;
+      expect(el.props.class).toContain("max-w-[calc(100dvw-16px)]");
+      expect(el.props.class).toContain("max-h-[calc(100dvh-16px)]");
+      // The cap is CSS only: the width the tool or the person chose is untouched.
+      expect(el.props.style.width).toBe(slot.width ?? 420);
+      // The body scrolls, the title bar (first child) does not.
+      expect(el.props.children[1].props.class).toContain("overflow-y-auto");
+    }
+  });
+
+  it("does not cap a docked window", () => {
+    const w: WindowNode = { kind: "window", id: "w", title: "W", children: [], menus: [] };
+    const ctx = {
+      ...makeCtx(new Map([["w", slotAt()]])),
+      dock: {
+        placeOf: () => ({ rect: { x: 0, y: 0, w: 900, h: 700 }, shown: true }),
+        dragMove: noop,
+        dragEnd: () => null,
+      },
+    } as RenderContext;
+    const el = windowToPreact(w, ctx, inertDrag) as any;
+    expect(el.props.class).not.toContain("max-w-");
+    expect(el.props.class).not.toContain("max-h-");
+    expect(el.props.style.width).toBe(900);
+  });
+
   it("applies the size the user dragged to, dropping the min-width floor", () => {
     const w: WindowNode = { kind: "window", id: "w", title: "W", children: [], menus: [] };
     const slots = new Map([["w", slotAt({ width: 640, height: 480 })]]);

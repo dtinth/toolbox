@@ -73,6 +73,11 @@ export const MIN_WINDOW_HEIGHT = 80;
  * focused by pointer, or closed. */
 export const TITLE_BAR_HEIGHT = 36;
 
+/** Space kept between a floating window and the screen edge. The renderer caps
+ * a window's size at the viewport minus this on each side (`max-w`/`max-h` in
+ * window.tsx, which must use the same number). */
+export const WINDOW_MARGIN = 8;
+
 /** How far each new window steps down-right from the one before. */
 const CASCADE_STEP = 30;
 
@@ -225,9 +230,10 @@ function cascadeOffset(taken: number, cx: number, cy: number, vw: number, vh: nu
 }
 
 /**
- * Where the top-left corner goes so a window of `size` is centred on `anchor`,
- * kept on screen: its title bar stays reachable (a slice of it horizontally,
- * all of its height vertically), even when the window is bigger than the
+ * Where the top-left corner goes so a window of `size` is centred on `anchor`.
+ * Horizontally, a window that fits is fully on screen (WINDOW_MARGIN from each
+ * edge) and one that does not fit starts at the margin. Vertically, only the
+ * title bar must stay reachable, even when the window is taller than the
  * viewport. The top-left corner wins over the far edge in that case.
  */
 export function settledPosition(
@@ -235,9 +241,10 @@ export function settledPosition(
   size: { width: number; height: number },
   viewport: { width: number; height: number },
 ): { x: number; y: number } {
-  const x = Math.min(anchor.x - size.width / 2, viewport.width - MIN_WINDOW_WIDTH);
+  const farX = viewport.width - size.width - WINDOW_MARGIN;
+  const x = Math.max(WINDOW_MARGIN, Math.min(anchor.x - size.width / 2, farX));
   const y = Math.min(anchor.y - size.height / 2, viewport.height - TITLE_BAR_HEIGHT);
-  return { x: Math.max(0, x), y: Math.max(0, y) };
+  return { x, y: Math.max(0, y) };
 }
 
 /**
