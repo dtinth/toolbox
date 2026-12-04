@@ -30,6 +30,17 @@ release. Add a tool name to select part of the graph. For example, run
 
 <!--VITE PLUS END-->
 
+## Decisions
+
+Some behaviour here looks like a bug but is a choice. The reason is written next to the code as a comment that starts with `Decision:`, and often also in `CONTEXT.md` or `docs/adr/`.
+
+- **Before you change behaviour, look for a `Decision:` comment** on the code and on the tests that cover it. A test whose name states a rule is a guard, not a leftover.
+- **If the task needs you to reverse a decision, say so first.** Tell the person which decision it is and why it was made, in your report and in the pull request text. Do not describe the guard test as "the old behaviour".
+- **To reverse one in a pull request,** add this line to the pull request text: `Reverses-decision: <which decision, and why it no longer holds>`. CI fails without it when a `Decision:` comment is removed or rewritten (`scripts/decision-guard.mjs`). After you edit the text, run the check again.
+- **When you make a choice that someone could later take for a bug,** write a `Decision:` comment at the code that it guards, and one on the test. Put the reason there, not only in a doc. An agent reads the code that it changes; it may not read the docs.
+
+Why: issue #77. Agents told the person about a risk only when they passed the reason on the way to the change, and every agent that changed a guarded behaviour also rewrote the test that guarded it.
+
 ## Agent skills
 
 ### Issue tracker

@@ -12,6 +12,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The decision guard compares against the base branch.
+          fetch-depth: 0
 
       # Installs the vp (Vite+) CLI + Node and runs `vp install` (run-install
       # defaults to true), so no separate pnpm/corepack/setup-node steps.
@@ -19,6 +22,15 @@ jobs:
         with:
           node-version: "24"
           cache: true
+
+      # Fails when a `Decision:` comment is removed or rewritten and the pull
+      # request text has no `Reverses-decision:` line. See AGENTS.md.
+      - name: Decision guard
+        if: github.event_name == 'pull_request'
+        env:
+          DECISION_GUARD_BASE: origin/${{ github.base_ref }}
+          DECISION_GUARD_PR_BODY: ${{ github.event.pull_request.body }}
+        run: node scripts/decision-guard.mjs
 
       # Format + lint (zero warnings) + typecheck.
       - name: Check

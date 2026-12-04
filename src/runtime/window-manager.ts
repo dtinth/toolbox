@@ -298,6 +298,9 @@ export function createWindowManager(onChange: () => void = () => {}): WindowMana
     }
     for (const id of orderedIds) {
       if (!slots.has(id)) {
+        // Decision: a new window always starts floating, even when its tool's
+        // main window is docked (issue #30). A sub-window is often a preview
+        // meant to sit beside the main one, and one drag docks it.
         const taken = floatingCount();
         const vw = globalThis.window?.innerWidth ?? 800;
         const vh = globalThis.window?.innerHeight ?? 600;
