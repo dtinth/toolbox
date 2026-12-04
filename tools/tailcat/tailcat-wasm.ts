@@ -1,7 +1,7 @@
 // Runs the experimental Tailcat browser build (Go compiled to WASM) in a
 // sandboxed iframe and talks to it with postMessage.
 //
-// The code comes from its public home and is not pinned, so it must not run
+// Decision: the code comes from its public home and is not pinned, so it must not run
 // in the toolbox's own origin, where the other tools keep their data. The
 // iframe has `sandbox="allow-scripts"` and no `allow-same-origin`. It gets an
 // opaque origin: no access to our storage, cookies or DOM. Nothing is
@@ -52,7 +52,8 @@ let session: Session | null = null;
 
 function startSession(report: LoadReport): Session {
   const iframe = document.createElement("iframe");
-  // No allow-same-origin: the frame gets an opaque origin.
+  // Decision: no allow-same-origin. The frame gets an opaque origin, so the
+  // unpinned Tailcat code cannot read the other tools' data.
   iframe.setAttribute("sandbox", "allow-scripts");
   iframe.setAttribute("aria-hidden", "true");
   iframe.tabIndex = -1;

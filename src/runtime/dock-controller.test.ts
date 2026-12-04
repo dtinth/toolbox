@@ -129,6 +129,8 @@ describe("runtime docking", () => {
     expect(runtime.layout).toBeNull();
   });
 
+  // Decision: this test guards a rule, not an accident (issue #30). See the
+  // comment in `place()` in window-manager.ts and "Decisions" in AGENTS.md.
   it("floats a new sub-window, even when its main window is docked", async () => {
     const runtime = createTestRuntime();
     runtime.setDockingEnabled(true);
