@@ -36,6 +36,23 @@ const form: ToolInit = (api) => {
   };
 };
 
+// A tool that gets another labelled field later.
+const growing: ToolInit = (api) => {
+  let hasMore = false;
+  api.onRender = () => {
+    api.ui.textInput("", { label: "First" });
+    if (hasMore) {
+      api.ui.textarea("", { label: "Second" });
+    }
+    api.ui.button("More", {
+      onClick: () => {
+        hasMore = true;
+        api.requestUpdate();
+      },
+    });
+  };
+};
+
 const brokenDeclarator: ToolInit = (api) => {
   api.onRender = () => {
     throw new Error("declarator broke");
@@ -163,6 +180,18 @@ describe("Host in a DOM", () => {
     expect(mounted.getByText("clicks: 0")).toBeTruthy();
     await mounted.click(mounted.getByRole("button", "Add"));
     expect(mounted.getByText("clicks: 1")).toBeTruthy();
+  });
+
+  // Decision: labels go by an id that is unique on the page, not by Preact's
+  // `useId`, which repeats across tools and across redraws.
+  it("gives every labelled field its own id, across tools and redraws", async () => {
+    mounted = mount({ tools: { growing, form } });
+    await mounted.launch("growing");
+    await mounted.click(mounted.getByRole("button", "More"));
+    await mounted.launch("form");
+    const targets = [...mounted.container.querySelectorAll("label")].map((l) => l.htmlFor);
+    expect(targets).toHaveLength(3);
+    expect(new Set(targets).size).toBe(3);
   });
 
   it("picks a suggestion from a combobox in a window, and the tool redraws", async () => {
