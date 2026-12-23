@@ -17,7 +17,8 @@
     "@floating-ui/dom": "^1.7.6",
     "@preact/signals": "^2.9.2",
     "age-encryption": "^0.3.0",
-    "preact": "10.29.2"
+    "preact": "10.29.2",
+    "ptouch-web": "file:vendor/ptouch-web-0.0.0-e4abea3.tgz"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.1",

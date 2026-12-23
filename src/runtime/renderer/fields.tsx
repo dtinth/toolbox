@@ -1,5 +1,5 @@
 import { h, type VNode } from "preact";
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Node } from "../collector.ts";
 import { openPopover, type Popover } from "./popover.ts";
 
@@ -12,6 +12,15 @@ const FIELD =
   "bg-toolbox-deepest border border-toolbox-border rounded px-2.5 text-sm text-toolbox-text placeholder-toolbox-muted hover:border-toolbox-border-light focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focused";
 export const INPUT_CLASS = `${FIELD} py-1 min-h-8 pointer-coarse:min-h-11`;
 export const TEXTAREA_CLASS = `${FIELD} py-1.5 font-mono w-full`;
+
+// Decision: not Preact's `useId`. It counts from zero in every Preact root, and
+// again for fields that appear in a later redraw. Each tool has its own root
+// (ADR-0008), so two fields on the page could get one id, and a click on a label
+// went to the wrong field.
+let lastFieldId = 0;
+function useFieldId(): string {
+  return useMemo(() => `field-${++lastFieldId}`, []);
+}
 
 const LABEL_CLASS = "text-xs text-toolbox-muted";
 
@@ -34,7 +43,7 @@ export function matchSuggestions(suggestions: string[], text: string): string[] 
 }
 
 export function TextareaField({ node }: { node: TextareaNode }): VNode {
-  const id = useId();
+  const id = useFieldId();
   const area = h("textarea", {
     id,
     value: node.value,
@@ -74,7 +83,7 @@ function Chevron(): VNode {
 // A text input. With `label` it gets a real <label>. With `suggestions` it is a
 // combobox: the user types anything, or picks from a list in a popover.
 export function TextInputField({ node }: { node: TextInputNode }): VNode {
-  const id = useId();
+  const id = useFieldId();
   const listId = `${id}-list`;
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(-1);

@@ -54,6 +54,12 @@
       "accepts": ["image/*"]
     },
     {
+      "id": "label-printer",
+      "name": "Label Printer",
+      "description": "Print text or a picture on a Brother P-touch label printer.",
+      "accepts": ["image/*"]
+    },
+    {
       "id": "uploader",
       "name": "Uploader",
       "description": "Upload a file to your endpoint and copy the resulting URL.",
