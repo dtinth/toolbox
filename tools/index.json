@@ -48,6 +48,12 @@
       "accepts": ["*/*"]
     },
     {
+      "id": "base64",
+      "name": "Base64",
+      "description": "Encode a file or text as base64, or decode it.",
+      "accepts": ["*/*"]
+    },
+    {
       "id": "ipad-frame",
       "name": "iPad Frame",
       "description": "Drop an iPad screenshot into a device bezel.",
