@@ -54,6 +54,11 @@
       "accepts": ["*/*"]
     },
     {
+      "id": "random-hex",
+      "name": "Random hex",
+      "description": "Make a random hex string, for a secret or an id."
+    },
+    {
       "id": "ipad-frame",
       "name": "iPad Frame",
       "description": "Drop an iPad screenshot into a device bezel.",
